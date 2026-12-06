@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "A macOS-styled cross-platform PDF editor with visual horizontal page splitting",
   "main": "./out/main/index.js",
-  "author": "",
+  "author": "Tao",
   "license": "MIT",
   "scripts": {
     "dev": "electron-vite dev",
