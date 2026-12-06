@@ -1,0 +1,23 @@
+appId: com.paperknife.app
+productName: Paperknife
+directories:
+  output: dist
+files:
+  - out/**/*
+  - resources/**/*
+  - package.json
+win:
+  icon: resources/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+mac:
+  icon: resources/icon.icns
+  target:
+    - target: dmg
+      arch:
+        - universal

@@ -1,0 +1,379 @@
+import { create } from 'zustand'
+import { toast } from 'sonner'
+import {
+  appendBlankPage,
+  copyPageToDocument,
+  createEmptyPdf,
+  deletePage,
+  duplicatePage,
+  getPageCount,
+  insertBlankPage,
+  reorderPage
+} from '../core/pdfEngine'
+import { splitDocumentByPages, splitPageHorizontally, splitPageInDocument } from '../core/splitter'
+import { useUiStore } from './useUiStore'
+
+export interface PdfDocument {
+  id: string
+  name: string
+  bytes: Uint8Array
+  pageCount: number
+  dirty: boolean
+  /** 本地文件路径；新建但未保存的文档没有此字段 */
+  path?: string
+}
+
+export interface OpenFile {
+  name: string
+  path: string
+  data: Uint8Array
+}
+
+/** 临时取出的页面：保存当时文档字节快照，后续源文档改动不影响 */
+export interface PageClipboard {
+  bytes: Uint8Array
+  pageIndex: number
+  sourceName: string
+}
+
+interface DocumentState {
+  documents: PdfDocument[]
+  activeId: string | null
+  pageClipboard: PageClipboard | null
+  /** 待确认关闭的文档 id；有未保存修改时由 requestClose 设置 */
+  pendingCloseId: string | null
+
+  openFiles: (files: OpenFile[]) => Promise<void>
+  createDocument: () => Promise<void>
+  /** 关闭文档；若有未保存修改则弹出确认对话框 */
+  requestClose: (id: string) => void
+  /** 真正关闭文档（跳过脏检查），供确认对话框放弃修改时调用 */
+  closeDocument: (id: string) => void
+  cancelClose: () => void
+  setActive: (id: string) => void
+  appendPage: (id: string) => Promise<void>
+  insertPage: (id: string, index: number) => Promise<void>
+  duplicatePageAt: (id: string, index: number) => Promise<void>
+  copyPageToClipboard: (id: string, index: number) => void
+  pastePageFromClipboard: (id: string, index: number) => Promise<void>
+  removePageAt: (id: string, index: number) => Promise<void>
+  reorderPages: (id: string, from: number, to: number) => Promise<void>
+  /** 返回是否真正保存成功（用户在对话框取消则为 false） */
+  saveDocument: (id: string) => Promise<boolean>
+  saveDocumentAs: (id: string) => Promise<boolean>
+  printDocument: (id: string) => Promise<void>
+  exportSplit: (id: string, pageIndex: number, ratios: number[]) => Promise<Uint8Array | null>
+  replacePageWithSplit: (id: string, pageIndex: number, ratios: number[]) => Promise<void>
+  /** 按每 N 页一组把整个文档拆成多个 PDF 并写入所选文件夹 */
+  splitByPages: (id: string, groupSize: number) => Promise<void>
+}
+
+function makeId() {
+  return typeof crypto !== 'undefined' && crypto.randomUUID
+    ? crypto.randomUUID()
+    : Math.random().toString(36).slice(2)
+}
+
+function patchDoc(
+  documents: PdfDocument[],
+  id: string,
+  updater: (doc: PdfDocument) => PdfDocument
+): PdfDocument[] {
+  return documents.map((doc) => (doc.id === id ? updater(doc) : doc))
+}
+
+export const useDocumentStore = create<DocumentState>((set, get) => ({
+  documents: [],
+  activeId: null,
+  pageClipboard: null,
+  pendingCloseId: null,
+
+  openFiles: (files) =>
+    useUiStore.getState().runBusy('正在打开文件…', async () => {
+      if (files.length === 0) return
+      const loaded: PdfDocument[] = []
+      for (const file of files) {
+        try {
+          loaded.push({
+            id: makeId(),
+            name: file.name,
+            bytes: file.data,
+            pageCount: await getPageCount(file.data),
+            dirty: false,
+            path: file.path
+          })
+        } catch {
+          toast.error(`无法打开 ${file.name}：文件损坏或已加密`)
+        }
+      }
+      if (loaded.length === 0) return
+      set((state) => ({
+        documents: [...state.documents, ...loaded],
+        activeId: loaded[loaded.length - 1].id
+      }))
+      toast.success(`已打开 ${loaded.length} 个文档`)
+    }),
+
+  createDocument: () =>
+    useUiStore.getState().runBusy('正在新建文档…', async () => {
+      const bytes = await createEmptyPdf(1)
+      const doc: PdfDocument = {
+        id: makeId(),
+        name: `未命名文档 ${get().documents.length + 1}.pdf`,
+        bytes,
+        pageCount: 1,
+        dirty: true
+      }
+      set((state) => ({ documents: [...state.documents, doc], activeId: doc.id }))
+      toast.success('已新建空文档')
+    }),
+
+  requestClose: (id) => {
+    const doc = get().documents.find((d) => d.id === id)
+    if (!doc) return
+    if (doc.dirty) {
+      set({ pendingCloseId: id })
+      return
+    }
+    get().closeDocument(id)
+  },
+
+  closeDocument: (id) => {
+    set((state) => {
+      const documents = state.documents.filter((doc) => doc.id !== id)
+      const activeId = state.activeId === id ? (documents[0]?.id ?? null) : state.activeId
+      return { documents, activeId, pendingCloseId: state.pendingCloseId === id ? null : state.pendingCloseId }
+    })
+    toast.success('已关闭文档')
+  },
+
+  cancelClose: () => set({ pendingCloseId: null }),
+
+  setActive: (id) => set({ activeId: id }),
+
+  appendPage: (id) =>
+    useUiStore.getState().runBusy('正在新增空白页…', async () => {
+      const doc = get().documents.find((d) => d.id === id)
+      if (!doc) return
+      try {
+        const bytes = await appendBlankPage(doc.bytes)
+        set((state) => ({
+          documents: patchDoc(state.documents, id, (d) => ({
+            ...d,
+            bytes,
+            pageCount: d.pageCount + 1,
+            dirty: true
+          }))
+        }))
+        toast.success('已在末尾新增空白页')
+      } catch {
+        toast.error('新增页面失败')
+      }
+    }),
+
+  insertPage: (id, index) =>
+    useUiStore.getState().runBusy('正在插入空白页…', async () => {
+      const doc = get().documents.find((d) => d.id === id)
+      if (!doc) return
+      try {
+        const bytes = await insertBlankPage(doc.bytes, index)
+        set((state) => ({
+          documents: patchDoc(state.documents, id, (d) => ({
+            ...d,
+            bytes,
+            pageCount: d.pageCount + 1,
+            dirty: true
+          }))
+        }))
+        toast.success(`已在第 ${index + 1} 页后插入空白页`)
+      } catch {
+        toast.error('插入页面失败')
+      }
+    }),
+
+  duplicatePageAt: (id, index) =>
+    useUiStore.getState().runBusy('正在复制页面…', async () => {
+      const doc = get().documents.find((d) => d.id === id)
+      if (!doc) return
+      try {
+        const bytes = await duplicatePage(doc.bytes, index)
+        set((state) => ({
+          documents: patchDoc(state.documents, id, (d) => ({
+            ...d,
+            bytes,
+            pageCount: d.pageCount + 1,
+            dirty: true
+          }))
+        }))
+        toast.success(`已复制第 ${index + 1} 页`)
+      } catch {
+        toast.error('复制页面失败')
+      }
+    }),
+
+  copyPageToClipboard: (id, index) => {
+    const doc = get().documents.find((d) => d.id === id)
+    if (!doc) return
+    // 保存当前字节快照：源文档后续编辑生成新 bytes，不会影响已取出的页
+    set({ pageClipboard: { bytes: doc.bytes, pageIndex: index, sourceName: doc.name } })
+    toast.success(`已复制第 ${index + 1} 页，可在目标文档右键贴入`)
+  },
+
+  pastePageFromClipboard: (id, index) =>
+    useUiStore.getState().runBusy('正在贴入页面…', async () => {
+      const clip = get().pageClipboard
+      const doc = get().documents.find((d) => d.id === id)
+      if (!clip || !doc) return
+      try {
+        const bytes = await copyPageToDocument(clip.bytes, clip.pageIndex, doc.bytes, index)
+        const pageCount = await getPageCount(bytes)
+        set((state) => ({
+          documents: patchDoc(state.documents, id, (d) => ({ ...d, bytes, pageCount, dirty: true }))
+        }))
+        toast.success(`已贴入第 ${index + 1} 页位置`)
+      } catch {
+        toast.error('贴入页面失败')
+      }
+    }),
+
+  removePageAt: (id, index) =>
+    useUiStore.getState().runBusy('正在删除页面…', async () => {
+      const doc = get().documents.find((d) => d.id === id)
+      if (!doc) return
+      if (doc.pageCount <= 1) {
+        toast.error('文档至少需要保留一页')
+        return
+      }
+      try {
+        const bytes = await deletePage(doc.bytes, index)
+        set((state) => ({
+          documents: patchDoc(state.documents, id, (d) => ({
+            ...d,
+            bytes,
+            pageCount: d.pageCount - 1,
+            dirty: true
+          }))
+        }))
+        toast.success(`已删除第 ${index + 1} 页`)
+      } catch {
+        toast.error('删除页面失败')
+      }
+    }),
+
+  reorderPages: (id, from, to) =>
+    useUiStore.getState().runBusy('正在调整页面顺序…', async () => {
+      const doc = get().documents.find((d) => d.id === id)
+      if (!doc) return
+      if (doc.pageCount < 2 || from === to) return
+      try {
+        const bytes = await reorderPage(doc.bytes, from, to)
+        set((state) => ({
+          documents: patchDoc(state.documents, id, (d) => ({ ...d, bytes, dirty: true }))
+        }))
+        toast.success(`已把第 ${from + 1} 页移到第 ${to + 1} 页位置`)
+      } catch {
+        toast.error('调整页面顺序失败')
+      }
+    }),
+
+  exportSplit: (id, pageIndex, ratios) =>
+    useUiStore.getState().runBusy('正在切分页面…', async () => {
+      const doc = get().documents.find((d) => d.id === id)
+      if (!doc) return null
+      try {
+        return await splitPageHorizontally(doc.bytes, pageIndex, ratios)
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : '切分失败')
+        return null
+      }
+    }),
+
+  replacePageWithSplit: (id, pageIndex, ratios) =>
+    useUiStore.getState().runBusy('正在切分并替换页面…', async () => {
+      const doc = get().documents.find((d) => d.id === id)
+      if (!doc) return
+      try {
+        const bytes = await splitPageInDocument(doc.bytes, pageIndex, ratios)
+        const pageCount = await getPageCount(bytes)
+        set((state) => ({
+          documents: patchDoc(state.documents, id, (d) => ({ ...d, bytes, pageCount, dirty: true }))
+        }))
+        toast.success(`已切分为 ${pageCount} 页（原 ${doc.pageCount} 页）`)
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : '切分失败')
+      }
+    }),
+
+  splitByPages: (id, groupSize) =>
+    useUiStore.getState().runBusy('正在按页码分割文档…', async () => {
+      const doc = get().documents.find((d) => d.id === id)
+      if (!doc) return
+      try {
+        const parts = await splitDocumentByPages(doc.bytes, groupSize)
+        const directory = await window.paperknife.selectDirectory()
+        if (!directory) return
+
+        const base = doc.name.replace(/\.pdf$/i, '')
+        const pad = String(parts.length).length
+        const files = parts.map((part, index) => ({
+          name: `${base}_${String(index + 1).padStart(pad, '0')}_p${part.startPage + 1}-${part.endPage + 1}.pdf`,
+          data: part.bytes
+        }))
+        await window.paperknife.writeFiles(directory, files)
+        toast.success(`已按每 ${groupSize} 页拆成 ${parts.length} 个 PDF`)
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : '按页码分割失败')
+      }
+    }),
+
+  saveDocument: (id) =>
+    useUiStore.getState().runBusy('正在保存…', async () => {
+      const doc = get().documents.find((d) => d.id === id)
+      if (!doc) return false
+      try {
+        const path = await window.paperknife.savePdfPath(doc.name)
+        if (!path) return false
+        await window.paperknife.writeFile(path, doc.bytes)
+        set((state) => ({
+          documents: patchDoc(state.documents, id, (d) => ({ ...d, dirty: false, path }))
+        }))
+        toast.success('已保存')
+        return true
+      } catch {
+        toast.error('保存失败')
+        return false
+      }
+    }),
+
+  saveDocumentAs: (id) =>
+    useUiStore.getState().runBusy('正在另存为…', async () => {
+      const doc = get().documents.find((d) => d.id === id)
+      if (!doc) return false
+      try {
+        const base = doc.name.replace(/\.pdf$/i, '')
+        const path = await window.paperknife.savePdfPath(`${base} - 副本.pdf`)
+        if (!path) return false
+        await window.paperknife.writeFile(path, doc.bytes)
+        set((state) => ({
+          documents: patchDoc(state.documents, id, (d) => ({ ...d, dirty: false, path }))
+        }))
+        toast.success(`已另存为 ${path.split(/[\\/]/).pop()}`)
+        return true
+      } catch {
+        toast.error('另存为失败')
+        return false
+      }
+    }),
+
+  printDocument: (id) =>
+    useUiStore.getState().runBusy('正在准备打印…', async () => {
+      const doc = get().documents.find((d) => d.id === id)
+      if (!doc) return
+      try {
+        const printed = await window.paperknife.printPdf(doc.bytes)
+        if (printed) toast.success('已发送到打印机')
+      } catch {
+        toast.error('打印失败')
+      }
+    })
+}))

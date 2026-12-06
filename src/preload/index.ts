@@ -1,0 +1,21 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { MenuAction, PaperknifeAPI } from '../shared/ipc'
+
+const api: PaperknifeAPI = {
+  openPdfs: () => ipcRenderer.invoke('dialog:openPdfs'),
+  savePdfPath: (suggestedName) => ipcRenderer.invoke('dialog:savePdf', suggestedName),
+  selectDirectory: () => ipcRenderer.invoke('dialog:selectDirectory'),
+  writeFile: (path, data) => ipcRenderer.invoke('file:write', path, data),
+  writeFiles: (directory, files) => ipcRenderer.invoke('file:writeMany', directory, files),
+  printPdf: (data) => ipcRenderer.invoke('print:pdf', data),
+  onMenuAction: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, action: MenuAction) => callback(action)
+    ipcRenderer.on('menu:action', listener)
+    return () => ipcRenderer.removeListener('menu:action', listener)
+  },
+  platform: process.platform,
+  showItemInFolder: (path) => ipcRenderer.invoke('shell:showItemInFolder', path),
+  copyPath: (path) => ipcRenderer.invoke('shell:copyPath', path)
+}
+
+contextBridge.exposeInMainWorld('paperknife', api)
