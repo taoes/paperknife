@@ -22,7 +22,7 @@ export function StatusBar({ pageIndex }: { pageIndex: number }) {
           </span>
         </>
       )}
-      <span className="ml-auto">Paperknife v0.1</span>
+      <span className="ml-auto">Paperknife v{window.paperknife.appVersion}</span>
     </div>
   )
 }

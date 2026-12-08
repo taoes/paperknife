@@ -31,6 +31,11 @@ export type MenuAction =
   | 'crop-page'
   | 'merge-pdf'
   | 'watermark'
+  | 'page-numbers'
+  | 'document-properties'
+  | 'search'
+  | 'copy-page-text'
+  | 'n-up'
   | 'about'
   | 'tutorial'
 
@@ -58,4 +63,6 @@ export interface PaperknifeAPI {
   getAppIcon: () => Promise<string | null>
   /** 应用版本号 */
   appVersion: string
+  /** 把文本写入系统剪贴板 */
+  writeClipboardText: (text: string) => Promise<void>
 }

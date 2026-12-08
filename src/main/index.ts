@@ -180,3 +180,8 @@ ipcMain.handle('app:getIcon', async () => {
 ipcMain.on('app:getVersion', (event) => {
   event.returnValue = app.getVersion()
 })
+
+/** 把文本写入系统剪贴板 */
+ipcMain.handle('clipboard:writeText', async (_event, text: string) => {
+  clipboard.writeText(text)
+})

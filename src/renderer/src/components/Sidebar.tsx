@@ -20,7 +20,8 @@ import {
   ClipboardPaste,
   RotateCw,
   RotateCcw,
-  Crop
+  Crop,
+  Bookmark
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
@@ -39,10 +40,11 @@ import {
 import { PageThumbnail } from '@/components/PageThumbnail'
 import { useRightDragSort } from '@/hooks/useRightDragSort'
 import { useDocumentStore } from '@/store/useDocumentStore'
+import { collectBookmarks, type BookmarkNode } from '@/core/textExtract'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerSrc
 
-type NavMode = 'thumbnails' | 'pages'
+type NavMode = 'thumbnails' | 'pages' | 'bookmarks'
 type PageActionKey = 'append' | 'insert' | 'duplicate' | 'remove'
 
 const pageActions = [
@@ -85,12 +87,15 @@ export function Sidebar({
     reorderPages,
     saveDocument,
     saveDocumentAs,
-    rotatePages
+    rotatePages,
+    copyPageText
   } = useDocumentStore()
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [navMode, setNavMode] = useState<NavMode>('thumbnails')
   const [pageInput, setPageInput] = useState('')
   const [pdf, setPdf] = useState<pdfjs.PDFDocumentProxy | null>(null)
+  const [bookmarks, setBookmarks] = useState<BookmarkNode[]>([])
+  const [bookmarksLoading, setBookmarksLoading] = useState(false)
   const pageAreaRef = useRef<HTMLDivElement>(null)
   const activeDoc = documents.find((d) => d.id === activeId)
 
@@ -137,6 +142,29 @@ export function Sidebar({
     return () => {
       cancelled = true
       task?.destroy()
+    }
+  }, [navMode, activeDoc?.id, activeDoc?.bytes])
+
+  // 书签模式：读取当前文档大纲并解析页码；文档字节变化时自动重载
+  useEffect(() => {
+    if (navMode !== 'bookmarks' || !activeDoc) {
+      setBookmarks([])
+      return
+    }
+    let cancelled = false
+    setBookmarksLoading(true)
+    collectBookmarks(activeDoc.bytes)
+      .then((nodes) => {
+        if (!cancelled) setBookmarks(nodes)
+      })
+      .catch(() => {
+        if (!cancelled) setBookmarks([])
+      })
+      .finally(() => {
+        if (!cancelled) setBookmarksLoading(false)
+      })
+    return () => {
+      cancelled = true
     }
   }, [navMode, activeDoc?.id, activeDoc?.bytes])
 
@@ -236,6 +264,10 @@ export function Sidebar({
         复制到剪切板
         <ContextMenuShortcut>Ctrl+C</ContextMenuShortcut>
       </ContextMenuItem>
+      <ContextMenuItem onSelect={() => copyPageText(docId, index)}>
+        <ClipboardCopy className="h-3.5 w-3.5" />
+        复制本页文字
+      </ContextMenuItem>
       <ContextMenuItem
         disabled={!pageClipboard}
         onSelect={() => pastePageFromClipboard(docId, index + 1)}
@@ -282,6 +314,34 @@ export function Sidebar({
       </ContextMenuItem>
     </ContextMenuContent>
   )
+
+  /** 递归渲染书签树 */
+  const renderBookmarks = (nodes: BookmarkNode[], depth = 0): React.ReactNode =>
+    nodes.map((node, index) => (
+      <div key={`${depth}-${index}-${node.title}`}>
+        <button
+          type="button"
+          disabled={node.pageIndex === null}
+          onClick={() => {
+            if (node.pageIndex !== null) onSelectPage(node.pageIndex)
+          }}
+          className={cn(
+            'flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-[11.5px] leading-snug transition-colors',
+            node.pageIndex === null
+              ? 'cursor-default text-muted-foreground/60'
+              : 'text-muted-foreground hover:bg-black/[0.05] hover:text-foreground'
+          )}
+          style={{ paddingLeft: 6 + depth * 12 }}
+        >
+          <Bookmark className="h-3 w-3 shrink-0 opacity-60" />
+          <span className="min-w-0 flex-1 truncate">{node.title}</span>
+          {node.pageIndex !== null && (
+            <span className="shrink-0 text-[10px] tabular-nums opacity-60">{node.pageIndex + 1}</span>
+          )}
+        </button>
+        {node.children.length > 0 && renderBookmarks(node.children, depth + 1)}
+      </div>
+    ))
 
   /** 文档项右键菜单内容 */
   const renderDocMenu = (docId: string, name: string, isActive: boolean, path?: string) => (
@@ -367,7 +427,8 @@ export function Sidebar({
         {(
           [
             { key: 'thumbnails', label: '缩略图', icon: LayoutGrid },
-            { key: 'pages', label: '页面', icon: List }
+            { key: 'pages', label: '页面', icon: List },
+            { key: 'bookmarks', label: '书签', icon: Bookmark }
           ] as const
         ).map(({ key, label, icon: Icon }) => (
           <button
@@ -484,6 +545,20 @@ export function Sidebar({
                       ) : (
                         <div className="py-6 text-center text-[11px] text-muted-foreground">正在加载缩略图…</div>
                       )
+                    ) : navMode === 'bookmarks' ? (
+                      <div className="pb-1" data-bookmark-list>
+                        {bookmarksLoading ? (
+                          <div className="py-6 text-center text-[11px] text-muted-foreground">正在读取书签…</div>
+                        ) : bookmarks.length === 0 ? (
+                          <div className="py-6 text-center text-[11px] leading-relaxed text-muted-foreground">
+                            该文档没有书签
+                            <br />
+                            <span className="opacity-70">（PDF 内置大纲）</span>
+                          </div>
+                        ) : (
+                          renderBookmarks(bookmarks)
+                        )}
+                      </div>
                     ) : (
                       <div className="pb-1" data-page-list>
                         {Array.from({ length: doc.pageCount }, (_, index) => (

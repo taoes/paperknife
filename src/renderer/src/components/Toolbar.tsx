@@ -13,7 +13,8 @@ import {
   Crop,
   Combine,
   Droplet,
-  FileOutput
+  FileOutput,
+  Search
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -53,7 +54,8 @@ export function Toolbar({
   onCrop,
   onMerge,
   onWatermark,
-  onExtract
+  onExtract,
+  onSearch
 }: {
   splitMode: boolean
   onToggleSplit: (mode: 'read' | 'split') => void
@@ -62,6 +64,7 @@ export function Toolbar({
   onMerge: () => void
   onWatermark: () => void
   onExtract: () => void
+  onSearch: () => void
 }) {
   const { documents, activeId, openFiles, createDocument, saveDocument, printDocument, appendPage, duplicatePageAt, removePageAt } =
     useDocumentStore()
@@ -159,9 +162,14 @@ export function Toolbar({
           切分
         </button>
       </div>
-      <div className="ml-auto flex items-center gap-1.5 text-[11px] text-muted-foreground">
-        <Download className="h-3.5 w-3.5" />
-        水平切分 PDF
+      <div className="ml-auto flex items-center gap-1">
+        <ToolButton label="查找全文 (Ctrl/Cmd+F)" onClick={onSearch} disabled={!active}>
+          <Search className="h-[17px] w-[17px]" />
+        </ToolButton>
+        <span className="ml-2 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <Download className="h-3.5 w-3.5" />
+          水平切分 PDF
+        </span>
       </div>
     </div>
   )

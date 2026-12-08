@@ -29,6 +29,7 @@ export function setupApplicationMenu(getWindow: () => BrowserWindow | null) {
         { type: 'separator' },
         { label: '保存', accelerator: 'CmdOrCtrl+S', click: () => send('save') },
         { label: '另存为…', accelerator: 'Alt+CmdOrCtrl+S', click: () => send('save-as') },
+        { label: '文档属性…', click: () => send('document-properties') },
         { label: '打印…', accelerator: 'CmdOrCtrl+P', click: () => send('print') },
         { type: 'separator' },
         { label: '关闭文档', accelerator: 'CmdOrCtrl+W', click: () => send('close') }
@@ -45,6 +46,9 @@ export function setupApplicationMenu(getWindow: () => BrowserWindow | null) {
         { role: 'paste', label: '粘贴' },
         { role: 'selectAll', label: '全选' },
         { type: 'separator' },
+        { label: '查找全文…', accelerator: 'CmdOrCtrl+F', click: () => send('search') },
+        { label: '复制当前页文本', click: () => send('copy-page-text') },
+        { type: 'separator' },
         { label: '复制当前页', accelerator: 'CmdOrCtrl+D', click: () => send('duplicate-page') },
         { label: '在当前页后插入空白页', click: () => send('insert-page') },
         { label: '删除当前页', click: () => send('delete-page') },
@@ -54,6 +58,7 @@ export function setupApplicationMenu(getWindow: () => BrowserWindow | null) {
         { label: '全部页顺时针旋转 90°', click: () => send('rotate-all-cw') },
         { type: 'separator' },
         { label: '裁剪页面…', click: () => send('crop-page') },
+        { label: '添加页码…', click: () => send('page-numbers') },
         { label: '合并外部 PDF…', click: () => send('merge-pdf') },
         { label: '添加文字水印…', click: () => send('watermark') }
       ]
@@ -69,7 +74,8 @@ export function setupApplicationMenu(getWindow: () => BrowserWindow | null) {
         { label: '导出当前页为新 PDF', click: () => send('split-export') },
         { type: 'separator' },
         { label: '按页码分割整个文档…', accelerator: 'CmdOrCtrl+Shift+P', click: () => send('split-by-pages') },
-        { label: '自定义选取页面生成新 PDF…', accelerator: 'CmdOrCtrl+Shift+E', click: () => send('extract-pages') }
+        { label: '自定义选取页面生成新 PDF…', accelerator: 'CmdOrCtrl+Shift+E', click: () => send('extract-pages') },
+        { label: 'N-up 拼版…', click: () => send('n-up') }
       ]
     },
     {

@@ -1,5 +1,6 @@
 import { PDFDocument, PDFImage, PDFPage, degrees } from 'pdf-lib'
 import { getVisibleRect } from './splitter'
+import { hexToRgb, renderPngText } from './textRender'
 
 const LOAD_OPTIONS = { ignoreEncryption: true } as const
 
@@ -208,67 +209,15 @@ export interface WatermarkOptions {
   tile: boolean
 }
 
-function hexToRgb(hex: string): { red: number; green: number; blue: number } {
-  const match = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
-  if (!match) return { red: 0.5, green: 0.5, blue: 0.5 }
-  const value = parseInt(match[1], 16)
-  return {
-    red: ((value >> 16) & 0xff) / 255,
-    green: ((value >> 8) & 0xff) / 255,
-    blue: (value & 0xff) / 255
-  }
-}
-
-const CJK_FONT_STACK =
-  '-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif'
-
-/**
- * 用 canvas 把水印文字渲染成 PNG（2x 分辨率）。
- * 借系统字体栈支持中文，避免打包几 MB 的字体文件；水印本身是位图也完全够清晰。
- */
+/** 用 canvas 把水印文字渲染成 PNG（支持中文，借系统字体栈） */
 export async function renderWatermarkPng(options: WatermarkOptions): Promise<Uint8Array> {
-  const lines = options.text.split(/\r?\n/).filter((line) => line.length > 0)
-  if (lines.length === 0) throw new Error('水印文字不能为空')
-
-  const px = Math.max(8, Math.min(300, options.fontSize)) * 2
-  const font = `600 ${px}px ${CJK_FONT_STACK}`
-  const measure = document.createElement('canvas').getContext('2d')
-  if (!measure) throw new Error('当前环境无法绘制水印')
-  measure.font = font
-
-  const textWidth = Math.max(...lines.map((line) => measure.measureText(line).width))
-  const lineHeight = px * 1.35
-  const textHeight = lineHeight * lines.length
-
-  const rad = (options.angle * Math.PI) / 180
-  const sin = Math.abs(Math.sin(rad))
-  const cos = Math.abs(Math.cos(rad))
-  const width = Math.ceil(textWidth * cos + textHeight * sin) + 24
-  const height = Math.ceil(textWidth * sin + textHeight * cos) + 24
-
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('当前环境无法绘制水印')
-
   const { red, green, blue } = hexToRgb(options.color)
-  ctx.font = font
-  ctx.fillStyle = `rgb(${Math.round(red * 255)}, ${Math.round(green * 255)}, ${Math.round(blue * 255)})`
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.translate(width / 2, height / 2)
-  // canvas 的 y 轴向下，与 PDF 用户坐标相反，故取负号
-  ctx.rotate(-rad)
-  lines.forEach((line, index) => {
-    ctx.fillText(line, 0, (index - (lines.length - 1) / 2) * lineHeight)
+  return renderPngText(options.text, {
+    fontSize: options.fontSize,
+    color: `rgb(${Math.round(red * 255)}, ${Math.round(green * 255)}, ${Math.round(blue * 255)})`,
+    bold: true,
+    angle: options.angle
   })
-
-  const base64 = canvas.toDataURL('image/png').split(',')[1]
-  const binary = atob(base64)
-  const bytes = new Uint8Array(binary.length)
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-  return bytes
 }
 
 /** 把水印叠加到指定页；pngBytes 由 renderWatermarkPng 生成 */

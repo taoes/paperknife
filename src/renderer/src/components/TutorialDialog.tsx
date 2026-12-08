@@ -18,7 +18,11 @@ import {
   Crop,
   Combine,
   Droplet,
-  FileOutput
+  FileOutput,
+  Hash,
+  Search,
+  Grid2X2,
+  Bookmark
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -45,6 +49,16 @@ const sections: { icon: React.ElementType; title: string; steps: Step[] }[] = [
         icon: MousePointer2,
         title: '翻阅与缩放',
         lines: ['连续纵向滚动阅读，Ctrl/⌘ + 滚轮或触控板双指捏合缩放。', '右下角控件可放大、缩小、适合宽度、适合页面。', '底部输入框或侧栏页码列表可跳转到指定页。']
+      },
+      {
+        icon: Search,
+        title: '全文搜索',
+        lines: ['Ctrl/Cmd+F 打开搜索面板，输入关键词实时列出所有命中页与上下文。', '点击结果直接跳转；区分大小写可点「Aa」切换。扫描件无文本层时无法搜索。']
+      },
+      {
+        icon: Bookmark,
+        title: '书签导航',
+        lines: ['侧栏切到「书签」标签可显示 PDF 内置大纲，点击条目跳转到对应页。', '页面右键「复制本页文字」可把该页文本放入剪贴板。']
       }
     ]
   },
@@ -76,6 +90,11 @@ const sections: { icon: React.ElementType; title: string; steps: Step[] }[] = [
         icon: Droplet,
         title: '文字水印',
         lines: ['「添加文字水印…」可设置文字、字号、透明度、角度、颜色，支持中文。', '可选仅当前页或全部页、居中单枚或平铺整页；水印写入 PDF 本身。']
+      },
+      {
+        icon: Hash,
+        title: '页码与文档属性',
+        lines: ['「添加页码…」可设起始值、前后缀、位置和字号，旋转页会自动按视觉方向摆放。', '「文件 → 文档属性…」可查看并修改标题、作者、主题、关键词。']
       }
     ]
   },
@@ -97,6 +116,11 @@ const sections: { icon: React.ElementType; title: string; steps: Step[] }[] = [
         icon: FileOutput,
         title: '自定义选取页面',
         lines: ['「分割 → 自定义选取页面生成新 PDF」，按打印对话框的写法输入页码。', '例如 1-3,5,8-10；也支持 8-（到末尾）、-3（从首页）、all 与奇数/偶数页快捷选择。']
+      },
+      {
+        icon: Grid2X2,
+        title: 'N-up 拼版',
+        lines: ['「分割 → N-up 拼版…」把每 2/4/6/9 页缩小拼到一张纸上，输出为新 PDF。', '适合打印省纸；页面按原顺序从左到右、从上到下排列。']
       }
     ]
   },
@@ -117,7 +141,7 @@ const sections: { icon: React.ElementType; title: string; steps: Step[] }[] = [
       {
         icon: ZoomIn,
         title: '视图与切分',
-        lines: ['Ctrl/Cmd + / - 缩放 · F1 打开本教程', 'Ctrl/Cmd+Shift+L 加分割线 · Ctrl/Cmd+Shift+P 按页码分割', 'Ctrl/Cmd+Shift+E 自定义选页 · Ctrl/Cmd+Shift+R 旋转当前页']
+        lines: ['Ctrl/Cmd+F 全文搜索 · F1 打开本教程', 'Ctrl/Cmd + / - 缩放 · Ctrl/Cmd+Shift+L 加分割线', 'Ctrl/Cmd+Shift+P 按页码分割 · Ctrl/Cmd+Shift+E 自定义选页', 'Ctrl/Cmd+Shift+R 旋转当前页']
       }
     ]
   }

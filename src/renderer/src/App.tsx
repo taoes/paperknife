@@ -12,12 +12,18 @@ import { SplitByPagesDialog } from '@/components/SplitByPagesDialog'
 import { CropDialog } from '@/components/CropDialog'
 import { WatermarkDialog } from '@/components/WatermarkDialog'
 import { ExtractPagesDialog } from '@/components/ExtractPagesDialog'
+import { PageNumberDialog } from '@/components/PageNumberDialog'
+import { DocumentPropertiesDialog } from '@/components/DocumentPropertiesDialog'
+import { NUpDialog } from '@/components/NUpDialog'
+import { SearchPanel } from '@/components/SearchPanel'
 import { CloseConfirmDialog, type CloseChoice } from '@/components/CloseConfirmDialog'
 import { AboutDialog } from '@/components/AboutDialog'
 import { TutorialDialog } from '@/components/TutorialDialog'
 import { useDocumentStore } from '@/store/useDocumentStore'
 import { useSplitStore } from '@/store/useSplitStore'
 import { useUiStore } from '@/store/useUiStore'
+import { useSearchStore } from '@/store/useSearchStore'
+import type { DocumentMeta } from '@/core/documentTools'
 
 export default function App() {
   const {
@@ -43,9 +49,16 @@ export default function App() {
     cropPages,
     mergeExternalPdfs,
     applyWatermark,
-    extractPages
+    extractPages,
+    applyPageNumbers,
+    getMeta,
+    updateMeta,
+    copyPageText,
+    extractAllText,
+    nUpToPdf
   } = useDocumentStore()
   const { addLine, removeLine, clearLines } = useSplitStore()
+  const searchStore = useSearchStore()
   const [splitMode, setSplitMode] = useState(false)
   const [selectedPage, setSelectedPage] = useState(0)
   const [jumpTo, setJumpTo] = useState<number | null>(null)
@@ -53,6 +66,10 @@ export default function App() {
   const [cropOpen, setCropOpen] = useState(false)
   const [watermarkOpen, setWatermarkOpen] = useState(false)
   const [extractOpen, setExtractOpen] = useState(false)
+  const [pageNumberOpen, setPageNumberOpen] = useState(false)
+  const [propertiesOpen, setPropertiesOpen] = useState(false)
+  const [meta, setMeta] = useState<DocumentMeta | null>(null)
+  const [nUpOpen, setNUpOpen] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
   const [tutorialOpen, setTutorialOpen] = useState(false)
   const viewerRef = useRef<PdfViewerHandle>(null)
@@ -62,6 +79,8 @@ export default function App() {
     setSelectedPage(0)
     setJumpTo(null)
     clearLines()
+    useSearchStore.getState().reset()
+    setMeta(null)
   }, [activeId])
 
   const safePage = Math.min(selectedPage, Math.max(0, (active?.pageCount ?? 1) - 1))
@@ -109,6 +128,21 @@ export default function App() {
         toast.error('导出保存失败')
       }
     })
+  }
+
+  /** 打开搜索面板：首次打开或文档字节变化后重新提取全文 */
+  const handleOpenSearch = async () => {
+    if (!active) return
+    const store = useSearchStore.getState()
+    store.setOpen(true)
+    if (store.pages.length === 0) {
+      store.setLoading(true)
+      try {
+        store.setPages(await extractAllText(active.id))
+      } finally {
+        store.setLoading(false)
+      }
+    }
   }
 
   /** 关闭确认对话框：仅在真正保存成功后关闭文档，取消保存则留在对话框 */
@@ -238,6 +272,21 @@ export default function App() {
         case 'watermark':
           if (active) setWatermarkOpen(true)
           break
+        case 'page-numbers':
+          if (active) setPageNumberOpen(true)
+          break
+        case 'document-properties':
+          if (active) setPropertiesOpen(true)
+          break
+        case 'search':
+          handleOpenSearch()
+          break
+        case 'copy-page-text':
+          if (active) copyPageText(active.id, safePage)
+          break
+        case 'n-up':
+          if (active) setNUpOpen(true)
+          break
         case 'about':
           setAboutOpen(true)
           break
@@ -246,7 +295,7 @@ export default function App() {
           break
       }
     })
-  }, [active, safePage, splitMode, openFiles, createDocument, saveDocument, saveDocumentAs, printDocument, closeDocument, requestClose, appendPage, insertPage, duplicatePageAt, removePageAt, exportSplit, replacePageWithSplit, splitByPages, rotatePages, mergeExternalPdfs])
+  }, [active, safePage, splitMode, openFiles, createDocument, saveDocument, saveDocumentAs, printDocument, closeDocument, requestClose, appendPage, insertPage, duplicatePageAt, removePageAt, exportSplit, replacePageWithSplit, splitByPages, rotatePages, mergeExternalPdfs, extractAllText, copyPageText])
 
   return (
     <TooltipProvider delayDuration={300}>
@@ -263,6 +312,7 @@ export default function App() {
           }}
           onWatermark={() => setWatermarkOpen(true)}
           onExtract={() => setExtractOpen(true)}
+          onSearch={handleOpenSearch}
         />
         <DocumentTabs />
         <div className="flex min-h-0 flex-1">
@@ -339,6 +389,38 @@ export default function App() {
             if (active) extractPages(active.id, indices, active.name.replace(/\.pdf$/i, '') + '-选页.pdf')
           }}
         />
+        <PageNumberDialog
+          open={pageNumberOpen}
+          onOpenChange={setPageNumberOpen}
+          currentPage={safePage}
+          onConfirm={(options, scope) => {
+            if (active) applyPageNumbers(active.id, scope === 'current' ? [safePage] : allPageIndices, options)
+          }}
+        />
+        <DocumentPropertiesDialog
+          open={propertiesOpen}
+          onOpenChange={setPropertiesOpen}
+          meta={meta}
+          onLoad={() => {
+            if (active) getMeta(active.id).then(setMeta)
+          }}
+          onConfirm={(value) => {
+            if (active) updateMeta(active.id, value)
+          }}
+        />
+        <NUpDialog
+          open={nUpOpen}
+          onOpenChange={setNUpOpen}
+          pageCount={active?.pageCount ?? 0}
+          onConfirm={(columns, rows) => {
+            if (active) nUpToPdf(active.id, allPageIndices, columns, rows, active.name.replace(/\.pdf$/i, '') + '-拼版.pdf')
+          }}
+        />
+        <SearchPanel onJump={(index) => {
+          setSelectedPage(index)
+          setJumpTo(index)
+          viewerRef.current?.scrollToPage(index)
+        }} />
         <CloseConfirmDialog
           open={!!pendingCloseId}
           name={documents.find((d) => d.id === pendingCloseId)?.name ?? ''}

@@ -21,6 +21,15 @@ import {
   type CropMargins,
   type WatermarkOptions
 } from '../core/editor'
+import {
+  addPageNumbers,
+  getDocumentMeta,
+  nUpPages,
+  setDocumentMeta,
+  type DocumentMeta,
+  type PageNumberOptions
+} from '../core/documentTools'
+import { collectPageTexts } from '../core/textExtract'
 import { useUiStore } from './useUiStore'
 
 export interface PdfDocument {
@@ -87,6 +96,19 @@ interface DocumentState {
   applyWatermark: (id: string, indices: number[], options: WatermarkOptions) => Promise<void>
   /** 按页索引抽取新 PDF 并保存到指定文件 */
   extractPages: (id: string, indices: number[], suggestedName: string) => Promise<void>
+
+  /** 批量叠加页码 */
+  applyPageNumbers: (id: string, indices: number[], options: PageNumberOptions) => Promise<void>
+  /** 读取文档元数据 */
+  getMeta: (id: string) => Promise<DocumentMeta | null>
+  /** 更新文档元数据 */
+  updateMeta: (id: string, meta: Pick<DocumentMeta, 'title' | 'author' | 'subject' | 'keywords'>) => Promise<void>
+  /** 复制指定页的纯文本到剪贴板 */
+  copyPageText: (id: string, pageIndex: number) => Promise<void>
+  /** 提取全文文本（供搜索用），扫描件返回空文本 */
+  extractAllText: (id: string) => Promise<import('../core/textExtract').PageText[]>
+  /** N-up 拼版并保存为新 PDF */
+  nUpToPdf: (id: string, indices: number[], columns: number, rows: number, suggestedName: string) => Promise<void>
 }
 
 function makeId() {
@@ -481,6 +503,87 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         toast.success(`已导出 ${indices.length} 页到新 PDF`)
       } catch (error) {
         toast.error(error instanceof Error ? error.message : '生成选页 PDF 失败')
+      }
+    }),
+
+  applyPageNumbers: (id, indices, options) =>
+    useUiStore.getState().runBusy('正在添加页码…', async () => {
+      const doc = get().documents.find((d) => d.id === id)
+      if (!doc || indices.length === 0) return
+      try {
+        const bytes = await addPageNumbers(doc.bytes, indices, options)
+        set((state) => ({
+          documents: patchDoc(state.documents, id, (d) => ({ ...d, bytes, dirty: true }))
+        }))
+        toast.success(`已给 ${indices.length} 页添加页码`)
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : '添加页码失败')
+      }
+    }),
+
+  getMeta: async (id) => {
+    const doc = get().documents.find((d) => d.id === id)
+    if (!doc) return null
+    try {
+      return await getDocumentMeta(doc.bytes)
+    } catch {
+      toast.error('读取文档属性失败')
+      return null
+    }
+  },
+
+  updateMeta: (id, meta) =>
+    useUiStore.getState().runBusy('正在更新文档属性…', async () => {
+      const doc = get().documents.find((d) => d.id === id)
+      if (!doc) return
+      try {
+        const bytes = await setDocumentMeta(doc.bytes, meta)
+        set((state) => ({
+          documents: patchDoc(state.documents, id, (d) => ({ ...d, bytes, dirty: true }))
+        }))
+        toast.success('文档属性已更新')
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : '更新文档属性失败')
+      }
+    }),
+
+  copyPageText: (id, pageIndex) =>
+    useUiStore.getState().runBusy('正在提取页面文本…', async () => {
+      const doc = get().documents.find((d) => d.id === id)
+      if (!doc) return
+      try {
+        const pages = await collectPageTexts(doc.bytes)
+        const page = pages[pageIndex]
+        if (!page || !page.text.trim()) {
+          toast.error('该页没有可复制的文本（可能是扫描图片）')
+          return
+        }
+        await window.paperknife.writeClipboardText(page.text)
+        toast.success(`已复制第 ${pageIndex + 1} 页文本`)
+      } catch {
+        toast.error('提取页面文本失败')
+      }
+    }),
+
+  extractAllText: async (id) => {
+    const doc = get().documents.find((d) => d.id === id)
+    if (!doc) return []
+    return collectPageTexts(doc.bytes)
+  },
+
+  nUpToPdf: (id, indices, columns, rows, suggestedName) =>
+    useUiStore.getState().runBusy('正在拼版…', async () => {
+      const doc = get().documents.find((d) => d.id === id)
+      if (!doc || indices.length === 0) return
+      try {
+        const bytes = await nUpPages(doc.bytes, indices, columns, rows)
+        const path = await window.paperknife.savePdfPath(suggestedName)
+        if (!path) return
+        await window.paperknife.writeFile(path, bytes)
+        const perSheet = columns * rows
+        toast.success(`已拼成 ${Math.ceil(indices.length / perSheet)} 页`)
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : '拼版失败')
       }
     })
 }))
