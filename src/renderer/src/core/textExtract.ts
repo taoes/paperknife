@@ -5,6 +5,16 @@ pdfjs.GlobalWorkerOptions.workerSrc = workerSrc
 
 const LOAD_OPTIONS = { useSystemFonts: true } as const
 
+/**
+ * pdf.js 会把传入 data 的底层 ArrayBuffer transfer 给 worker（见 pdf.mjs 的
+ * GetDocRequest），transfer 后原 Uint8Array 会被 detach 成 0 长度。
+ * 这里必须传副本，否则调用方（store 里的 doc.bytes）会被掏空，
+ * 后续任何 pdf-lib 操作都会报 "No PDF header found"。
+ */
+function safeBytes(bytes: Uint8Array): Uint8Array {
+  return new Uint8Array(bytes)
+}
+
 /** 单页提取结果 */
 export interface PageText {
   pageNumber: number
@@ -25,7 +35,7 @@ export interface SearchHit {
  * 每页文本用换行连接各 TextItem，便于按行展示上下文。
  */
 export async function collectPageTexts(bytes: Uint8Array): Promise<PageText[]> {
-  const task = pdfjs.getDocument({ data: bytes, ...LOAD_OPTIONS })
+  const task = pdfjs.getDocument({ data: safeBytes(bytes), ...LOAD_OPTIONS })
   const doc = await task.promise
   try {
     const results: PageText[] = []
@@ -105,7 +115,7 @@ export interface BookmarkNode {
 
 /** 读取 PDF 大纲并解析成页码（0-based）；无大纲时返回空数组 */
 export async function collectBookmarks(bytes: Uint8Array): Promise<BookmarkNode[]> {
-  const task = pdfjs.getDocument({ data: bytes, ...LOAD_OPTIONS })
+  const task = pdfjs.getDocument({ data: safeBytes(bytes), ...LOAD_OPTIONS })
   const doc = await task.promise
   try {
     const outline = await doc.getOutline()
