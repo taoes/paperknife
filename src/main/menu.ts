@@ -129,7 +129,14 @@ export function setupApplicationMenu(getWindow: GetWindow) {
         submenu: [
           { label: '使用教程', accelerator: 'F1', click: () => send('tutorial') },
           { type: 'separator' },
-          { label: `关于 ${app.name}`, click: () => send('about') }
+          { label: `关于 ${app.name}`, click: () => send('about') },
+          // DevTools 快捷键依附于菜单项：开发版提供入口，发布版不显示且 devTools:false
+          ...(!app.isPackaged
+            ? ([
+                { type: 'separator' as const },
+                { role: 'toggleDevTools' as const, label: '开发者工具' }
+              ] as Electron.MenuItemConstructorOptions[])
+            : [])
         ]
       }
     ]
