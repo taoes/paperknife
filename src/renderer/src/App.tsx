@@ -76,8 +76,10 @@ export default function App() {
   const active = documents.find((d) => d.id === activeId)
 
   useEffect(() => {
-    setSelectedPage(0)
-    setJumpTo(null)
+    // 恢复上次阅读页码（打开文件时已按当前页数做过 clamp）
+    const restored = active?.initialPage ?? 0
+    setSelectedPage(restored)
+    setJumpTo(restored > 0 ? restored : null)
     clearLines()
     useSearchStore.getState().reset()
     setMeta(null)
@@ -86,11 +88,29 @@ export default function App() {
   const safePage = Math.min(selectedPage, Math.max(0, (active?.pageCount ?? 1) - 1))
   const allPageIndices = active ? Array.from({ length: active.pageCount }, (_, i) => i) : []
 
+  /** 记录阅读页码：同一路径节流 400ms，避免滚动时频繁写盘 */
+  const lastRecordRef = useRef<{ path: string; page: number; at: number }>({ path: '', page: -1, at: 0 })
+  const recordPage = (index: number) => {
+    const path = documents.find((d) => d.id === activeId)?.path
+    if (!path) return
+    const now = Date.now()
+    const last = lastRecordRef.current
+    if (last.path === path && last.page === index && now - last.at < 400) return
+    lastRecordRef.current = { path, page: index, at: now }
+    void window.paperknife.setPagePosition(path, index).catch(() => {})
+  }
+
+  const handlePageChange = (index: number) => {
+    setSelectedPage(index)
+    recordPage(index)
+  }
+
   const handleSelectPage = (index: number) => {
     setSelectedPage(index)
     setJumpTo(index)
     clearLines()
     viewerRef.current?.scrollToPage(index)
+    recordPage(index)
   }
 
   const handleSetMode = (mode: 'read' | 'split') => {
@@ -172,13 +192,24 @@ export default function App() {
   }
 
   useEffect(() => {
-    return window.paperknife.onMenuAction((action) => {
+    return window.paperknife.onMenuAction((action, payload) => {
       switch (action) {
         case 'new':
           createDocument()
           break
         case 'open':
           window.paperknife.openPdfs().then((files) => openFiles(files))
+          break
+        case 'open-recent':
+          if (payload) {
+            window.paperknife.readPdfFile(payload).then((file) => {
+              if (file) openFiles([file])
+              else toast.error('最近文件已不存在或无法读取')
+            })
+          }
+          break
+        case 'clear-recent':
+          window.paperknife.clearRecentFiles().then(() => toast.success('已清空最近文件'))
           break
         case 'save':
           if (active) saveDocument(active.id)
@@ -341,7 +372,7 @@ export default function App() {
                   ref={viewerRef}
                   bytes={active.bytes}
                   pageCount={active.pageCount}
-                  onPageChange={setSelectedPage}
+                  onPageChange={handlePageChange}
                   jumpTo={jumpTo}
                 />
               )

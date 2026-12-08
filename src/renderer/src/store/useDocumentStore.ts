@@ -40,12 +40,16 @@ export interface PdfDocument {
   dirty: boolean
   /** 本地文件路径；新建但未保存的文档没有此字段 */
   path?: string
+  /** 打开时应恢复的阅读页码（0-based），仅首次打开时消费 */
+  initialPage?: number
 }
 
 export interface OpenFile {
   name: string
   path: string
   data: Uint8Array
+  /** 恢复的阅读页码（0-based） */
+  initialPage?: number
 }
 
 /** 临时取出的页面：保存当时文档字节快照，后续源文档改动不影响 */
@@ -134,17 +138,31 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
   openFiles: (files) =>
     useUiStore.getState().runBusy('正在打开文件…', async () => {
       if (files.length === 0) return
+      const session = await window.paperknife.getSession()
       const loaded: PdfDocument[] = []
       for (const file of files) {
         try {
+          const pageCount = await getPageCount(file.data)
+          // 兼容保护：文档被更新后页数变少时，把上次页码 clamp 到合法范围；
+          // pageCount 为 0 时无页可跳，统一回到 0
+          const saved = session.pagePositions[file.path]
+          const initialPage =
+            pageCount > 0 && typeof saved === 'number' && Number.isFinite(saved)
+              ? Math.min(Math.max(0, Math.floor(saved)), pageCount - 1)
+              : 0
           loaded.push({
             id: makeId(),
             name: file.name,
             bytes: file.data,
-            pageCount: await getPageCount(file.data),
+            pageCount,
             dirty: false,
-            path: file.path
+            path: file.path,
+            initialPage
           })
+          // 记入最近文件（去重/上限由主进程负责）；记录失败不应阻断打开
+          void window.paperknife
+            .addRecentFile({ path: file.path, name: file.name, lastPage: initialPage })
+            .catch(() => {})
         } catch {
           toast.error(`无法打开 ${file.name}：文件损坏或已加密`)
         }

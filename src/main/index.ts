@@ -2,10 +2,19 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { readFile, unlink, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import { setupApplicationMenu } from './menu'
+import { setupApplicationMenu, refreshRecentMenu } from './menu'
+import {
+  getSession,
+  addRecentFile,
+  clearRecentFiles,
+  setPagePosition,
+  readPdfFile
+} from './session'
+import type { RecentFileEntry } from '../shared/ipc'
 
 const isDev = !app.isPackaged
 let mainWindow: BrowserWindow | null = null
+const getWindow = () => mainWindow
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -26,7 +35,9 @@ function createWindow() {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      webSecurity: true
+      webSecurity: true,
+      // 开发版允许打开调试控制台，发布版彻底禁用（含 Cmd/Ctrl+Shift+I 快捷键）
+      devTools: isDev
     }
   })
 
@@ -57,6 +68,28 @@ app.whenReady().then(() => {
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
+})
+
+/** 读取指定路径的 PDF（最近文件用） */
+ipcMain.handle('file:readPdf', async (_event, path: string) => readPdfFile(path))
+
+/** 会话：最近文件与阅读页码 */
+ipcMain.handle('session:get', async () => getSession())
+
+ipcMain.handle('session:addRecent', async (_event, entry: RecentFileEntry) => {
+  const data = await addRecentFile(entry)
+  refreshRecentMenu(data.recentFiles)
+  return data
+})
+
+ipcMain.handle('session:clearRecent', async () => {
+  const data = await clearRecentFiles()
+  refreshRecentMenu(data.recentFiles)
+  return data
+})
+
+ipcMain.handle('session:setPage', async (_event, path: string, page: number) => {
+  await setPagePosition(path, page)
 })
 
 ipcMain.handle('dialog:openPdfs', async () => {

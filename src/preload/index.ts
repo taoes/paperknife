@@ -8,8 +8,14 @@ const api: PaperknifeAPI = {
   writeFile: (path, data) => ipcRenderer.invoke('file:write', path, data),
   writeFiles: (directory, files) => ipcRenderer.invoke('file:writeMany', directory, files),
   printPdf: (data) => ipcRenderer.invoke('print:pdf', data),
+  readPdfFile: (path) => ipcRenderer.invoke('file:readPdf', path),
+  getSession: () => ipcRenderer.invoke('session:get'),
+  addRecentFile: (entry) => ipcRenderer.invoke('session:addRecent', entry),
+  clearRecentFiles: () => ipcRenderer.invoke('session:clearRecent'),
+  setPagePosition: (path, page) => ipcRenderer.invoke('session:setPage', path, page),
   onMenuAction: (callback) => {
-    const listener = (_event: Electron.IpcRendererEvent, action: MenuAction) => callback(action)
+    const listener = (_event: Electron.IpcRendererEvent, action: MenuAction, payload?: string) =>
+      callback(action, payload)
     ipcRenderer.on('menu:action', listener)
     return () => ipcRenderer.removeListener('menu:action', listener)
   },
