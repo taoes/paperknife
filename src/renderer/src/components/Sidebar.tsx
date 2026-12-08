@@ -17,7 +17,10 @@ import {
   Check,
   FolderOpen,
   ClipboardCopy,
-  ClipboardPaste
+  ClipboardPaste,
+  RotateCw,
+  RotateCcw,
+  Crop
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
@@ -59,10 +62,12 @@ const isTypingTarget = (target: EventTarget | null) => {
 
 export function Sidebar({
   selectedPage,
-  onSelectPage
+  onSelectPage,
+  onCropPage
 }: {
   selectedPage: number
   onSelectPage: (index: number) => void
+  onCropPage: (index: number) => void
 }) {
   const {
     documents,
@@ -79,7 +84,8 @@ export function Sidebar({
     removePageAt,
     reorderPages,
     saveDocument,
-    saveDocumentAs
+    saveDocumentAs,
+    rotatePages
   } = useDocumentStore()
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [navMode, setNavMode] = useState<NavMode>('thumbnails')
@@ -154,6 +160,9 @@ export function Sidebar({
     else if (key === 'insert') insertPage(docId, index + 1)
     else if (key === 'duplicate') duplicatePageAt(docId, index)
     else if (key === 'remove') removePageAt(docId, index)
+    else if (key === 'rotate-cw') rotatePages(docId, [index], 90)
+    else if (key === 'rotate-ccw') rotatePages(docId, [index], -90)
+    else if (key === 'crop') onCropPage(index)
   }
 
   /**
@@ -247,6 +256,19 @@ export function Sidebar({
       <ContextMenuItem onSelect={() => handlePageAction('append', docId, index)}>
         <Plus className="h-3.5 w-3.5" />
         在末尾新增空白页
+      </ContextMenuItem>
+      <ContextMenuSeparator />
+      <ContextMenuItem onSelect={() => handlePageAction('rotate-cw', docId, index)}>
+        <RotateCw className="h-3.5 w-3.5" />
+        顺时针旋转 90°
+      </ContextMenuItem>
+      <ContextMenuItem onSelect={() => handlePageAction('rotate-ccw', docId, index)}>
+        <RotateCcw className="h-3.5 w-3.5" />
+        逆时针旋转 90°
+      </ContextMenuItem>
+      <ContextMenuItem onSelect={() => handlePageAction('crop', docId, index)}>
+        <Crop className="h-3.5 w-3.5" />
+        裁剪此页…
       </ContextMenuItem>
       <ContextMenuSeparator />
       <ContextMenuItem

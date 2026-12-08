@@ -47,7 +47,15 @@ export function setupApplicationMenu(getWindow: () => BrowserWindow | null) {
         { type: 'separator' },
         { label: '复制当前页', accelerator: 'CmdOrCtrl+D', click: () => send('duplicate-page') },
         { label: '在当前页后插入空白页', click: () => send('insert-page') },
-        { label: '删除当前页', click: () => send('delete-page') }
+        { label: '删除当前页', click: () => send('delete-page') },
+        { type: 'separator' },
+        { label: '当前页顺时针旋转 90°', accelerator: 'CmdOrCtrl+Shift+R', click: () => send('rotate-cw') },
+        { label: '当前页逆时针旋转 90°', accelerator: 'CmdOrCtrl+Shift+[', click: () => send('rotate-ccw') },
+        { label: '全部页顺时针旋转 90°', click: () => send('rotate-all-cw') },
+        { type: 'separator' },
+        { label: '裁剪页面…', click: () => send('crop-page') },
+        { label: '合并外部 PDF…', click: () => send('merge-pdf') },
+        { label: '添加文字水印…', click: () => send('watermark') }
       ]
     },
     {
@@ -60,7 +68,8 @@ export function setupApplicationMenu(getWindow: () => BrowserWindow | null) {
         { label: '切分并替换当前页', click: () => send('split-replace') },
         { label: '导出当前页为新 PDF', click: () => send('split-export') },
         { type: 'separator' },
-        { label: '按页码分割整个文档…', accelerator: 'CmdOrCtrl+Shift+P', click: () => send('split-by-pages') }
+        { label: '按页码分割整个文档…', accelerator: 'CmdOrCtrl+Shift+P', click: () => send('split-by-pages') },
+        { label: '自定义选取页面生成新 PDF…', accelerator: 'CmdOrCtrl+Shift+E', click: () => send('extract-pages') }
       ]
     },
     {

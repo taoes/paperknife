@@ -24,6 +24,13 @@ export type MenuAction =
   | 'split-replace'
   | 'split-export'
   | 'split-by-pages'
+  | 'extract-pages'
+  | 'rotate-cw'
+  | 'rotate-ccw'
+  | 'rotate-all-cw'
+  | 'crop-page'
+  | 'merge-pdf'
+  | 'watermark'
   | 'about'
   | 'tutorial'
 

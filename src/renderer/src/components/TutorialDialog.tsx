@@ -13,7 +13,12 @@ import {
   ZoomIn,
   MoveVertical,
   ExternalLink,
-  Github
+  Github,
+  RotateCw,
+  Crop,
+  Combine,
+  Droplet,
+  FileOutput
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -56,6 +61,21 @@ const sections: { icon: React.ElementType; title: string; steps: Step[] }[] = [
         icon: ClipboardCopy,
         title: '跨文档复制',
         lines: ['右键「复制到剪切板」再在目标文档「贴到此页之后」。', '至少保留一页；剪贴板保存快照，源文档后续改动不影响已复制的页。']
+      },
+      {
+        icon: RotateCw,
+        title: '旋转与裁剪',
+        lines: ['右键页面项可「顺时针 / 逆时针旋转 90°」，也可旋转全部页。', '「裁剪页面…」按上/下/左/右边距裁掉白边，只缩小可见范围、不破坏底层内容。']
+      },
+      {
+        icon: Combine,
+        title: '合并外部 PDF',
+        lines: ['工具栏「合并外部 PDF」或菜单「编辑 → 合并外部 PDF…」，可一次选多个文件。', '默认插入到当前页之后，页数自动累加。']
+      },
+      {
+        icon: Droplet,
+        title: '文字水印',
+        lines: ['「添加文字水印…」可设置文字、字号、透明度、角度、颜色，支持中文。', '可选仅当前页或全部页、居中单枚或平铺整页；水印写入 PDF 本身。']
       }
     ]
   },
@@ -72,6 +92,11 @@ const sections: { icon: React.ElementType; title: string; steps: Step[] }[] = [
         icon: Files,
         title: '按页码批量拆分',
         lines: ['「分割 → 按页码分割整个文档」，设每 N 页一组，批量导出到所选文件夹。', '例如 11 页按每 2 页拆成 6 份。']
+      },
+      {
+        icon: FileOutput,
+        title: '自定义选取页面',
+        lines: ['「分割 → 自定义选取页面生成新 PDF」，按打印对话框的写法输入页码。', '例如 1-3,5,8-10；也支持 8-（到末尾）、-3（从首页）、all 与奇数/偶数页快捷选择。']
       }
     ]
   },
@@ -92,7 +117,7 @@ const sections: { icon: React.ElementType; title: string; steps: Step[] }[] = [
       {
         icon: ZoomIn,
         title: '视图与切分',
-        lines: ['Ctrl/Cmd + / - 缩放 · F1 打开本教程', 'Ctrl/Cmd+Shift+L 加分割线 · Ctrl/Cmd+Shift+P 按页码分割']
+        lines: ['Ctrl/Cmd + / - 缩放 · F1 打开本教程', 'Ctrl/Cmd+Shift+L 加分割线 · Ctrl/Cmd+Shift+P 按页码分割', 'Ctrl/Cmd+Shift+E 自定义选页 · Ctrl/Cmd+Shift+R 旋转当前页']
       }
     ]
   }

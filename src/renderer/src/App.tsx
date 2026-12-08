@@ -9,6 +9,9 @@ import { PdfViewer, type PdfViewerHandle } from '@/components/PdfViewer'
 import { StatusBar } from '@/components/StatusBar'
 import { BusyOverlay } from '@/components/BusyOverlay'
 import { SplitByPagesDialog } from '@/components/SplitByPagesDialog'
+import { CropDialog } from '@/components/CropDialog'
+import { WatermarkDialog } from '@/components/WatermarkDialog'
+import { ExtractPagesDialog } from '@/components/ExtractPagesDialog'
 import { CloseConfirmDialog, type CloseChoice } from '@/components/CloseConfirmDialog'
 import { AboutDialog } from '@/components/AboutDialog'
 import { TutorialDialog } from '@/components/TutorialDialog'
@@ -35,13 +38,21 @@ export default function App() {
     removePageAt,
     exportSplit,
     replacePageWithSplit,
-    splitByPages
+    splitByPages,
+    rotatePages,
+    cropPages,
+    mergeExternalPdfs,
+    applyWatermark,
+    extractPages
   } = useDocumentStore()
   const { addLine, removeLine, clearLines } = useSplitStore()
   const [splitMode, setSplitMode] = useState(false)
   const [selectedPage, setSelectedPage] = useState(0)
   const [jumpTo, setJumpTo] = useState<number | null>(null)
   const [splitByPagesOpen, setSplitByPagesOpen] = useState(false)
+  const [cropOpen, setCropOpen] = useState(false)
+  const [watermarkOpen, setWatermarkOpen] = useState(false)
+  const [extractOpen, setExtractOpen] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
   const [tutorialOpen, setTutorialOpen] = useState(false)
   const viewerRef = useRef<PdfViewerHandle>(null)
@@ -54,6 +65,7 @@ export default function App() {
   }, [activeId])
 
   const safePage = Math.min(selectedPage, Math.max(0, (active?.pageCount ?? 1) - 1))
+  const allPageIndices = active ? Array.from({ length: active.pageCount }, (_, i) => i) : []
 
   const handleSelectPage = (index: number) => {
     setSelectedPage(index)
@@ -205,6 +217,27 @@ export default function App() {
         case 'split-by-pages':
           if (active) setSplitByPagesOpen(true)
           break
+        case 'extract-pages':
+          if (active) setExtractOpen(true)
+          break
+        case 'rotate-cw':
+          if (active) rotatePages(active.id, [safePage], 90)
+          break
+        case 'rotate-ccw':
+          if (active) rotatePages(active.id, [safePage], -90)
+          break
+        case 'rotate-all-cw':
+          if (active) rotatePages(active.id, Array.from({ length: active.pageCount }, (_, i) => i), 90)
+          break
+        case 'crop-page':
+          if (active) setCropOpen(true)
+          break
+        case 'merge-pdf':
+          if (active) mergeExternalPdfs(active.id, safePage + 1)
+          break
+        case 'watermark':
+          if (active) setWatermarkOpen(true)
+          break
         case 'about':
           setAboutOpen(true)
           break
@@ -213,15 +246,34 @@ export default function App() {
           break
       }
     })
-  }, [active, safePage, splitMode, openFiles, createDocument, saveDocument, saveDocumentAs, printDocument, closeDocument, requestClose, appendPage, insertPage, duplicatePageAt, removePageAt, exportSplit, replacePageWithSplit, splitByPages])
+  }, [active, safePage, splitMode, openFiles, createDocument, saveDocument, saveDocumentAs, printDocument, closeDocument, requestClose, appendPage, insertPage, duplicatePageAt, removePageAt, exportSplit, replacePageWithSplit, splitByPages, rotatePages, mergeExternalPdfs])
 
   return (
     <TooltipProvider delayDuration={300}>
       <div className="relative flex h-full flex-col overflow-hidden">
-        <Toolbar splitMode={splitMode} onToggleSplit={handleSetMode} />
+        <Toolbar
+          splitMode={splitMode}
+          onToggleSplit={handleSetMode}
+          onRotate={() => {
+            if (active) rotatePages(active.id, [safePage], 90)
+          }}
+          onCrop={() => setCropOpen(true)}
+          onMerge={() => {
+            if (active) mergeExternalPdfs(active.id, safePage + 1)
+          }}
+          onWatermark={() => setWatermarkOpen(true)}
+          onExtract={() => setExtractOpen(true)}
+        />
         <DocumentTabs />
         <div className="flex min-h-0 flex-1">
-          <Sidebar selectedPage={safePage} onSelectPage={handleSelectPage} />
+          <Sidebar
+            selectedPage={safePage}
+            onSelectPage={handleSelectPage}
+            onCropPage={(index) => {
+              setSelectedPage(index)
+              setCropOpen(true)
+            }}
+          />
           <main className="flex min-h-0 min-w-0 flex-1 flex-col">
             {active ? (
               splitMode ? (
@@ -261,6 +313,30 @@ export default function App() {
           pageCount={active?.pageCount ?? 0}
           onConfirm={(groupSize) => {
             if (active) splitByPages(active.id, groupSize)
+          }}
+        />
+        <CropDialog
+          open={cropOpen}
+          onOpenChange={setCropOpen}
+          currentPage={safePage}
+          onConfirm={(margins, scope) => {
+            if (active) cropPages(active.id, scope === 'current' ? [safePage] : allPageIndices, margins)
+          }}
+        />
+        <WatermarkDialog
+          open={watermarkOpen}
+          onOpenChange={setWatermarkOpen}
+          currentPage={safePage}
+          onConfirm={(options, scope) => {
+            if (active) applyWatermark(active.id, scope === 'current' ? [safePage] : allPageIndices, options)
+          }}
+        />
+        <ExtractPagesDialog
+          open={extractOpen}
+          onOpenChange={setExtractOpen}
+          pageCount={active?.pageCount ?? 0}
+          onConfirm={(indices) => {
+            if (active) extractPages(active.id, indices, active.name.replace(/\.pdf$/i, '') + '-选页.pdf')
           }}
         />
         <CloseConfirmDialog

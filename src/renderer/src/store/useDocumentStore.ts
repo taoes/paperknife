@@ -11,6 +11,16 @@ import {
   reorderPage
 } from '../core/pdfEngine'
 import { computeRanges, splitDocumentByPages, splitPageHorizontally, splitPageInDocument } from '../core/splitter'
+import {
+  addWatermark,
+  cropPages,
+  extractPages,
+  mergeExternalPdfs,
+  renderWatermarkPng,
+  rotatePages,
+  type CropMargins,
+  type WatermarkOptions
+} from '../core/editor'
 import { useUiStore } from './useUiStore'
 
 export interface PdfDocument {
@@ -66,6 +76,17 @@ interface DocumentState {
   replacePageWithSplit: (id: string, pageIndex: number, ratios: number[]) => Promise<void>
   /** 按每 N 页一组把整个文档拆成多个 PDF 并写入所选文件夹 */
   splitByPages: (id: string, groupSize: number) => Promise<void>
+
+  /** 旋转指定页；delta 为叠加角度，正数顺时针 */
+  rotatePages: (id: string, indices: number[], delta: number) => Promise<void>
+  /** 裁剪指定页的可见区域，margins 单位为 pt */
+  cropPages: (id: string, indices: number[], margins: CropMargins) => Promise<void>
+  /** 选择外部 PDF 并合并进当前文档；atIndex 省略时追加到末尾 */
+  mergeExternalPdfs: (id: string, atIndex?: number) => Promise<void>
+  /** 给指定页叠加文字水印 */
+  applyWatermark: (id: string, indices: number[], options: WatermarkOptions) => Promise<void>
+  /** 按页索引抽取新 PDF 并保存到指定文件 */
+  extractPages: (id: string, indices: number[], suggestedName: string) => Promise<void>
 }
 
 function makeId() {
@@ -376,6 +397,90 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         if (printed) toast.success('已发送到打印机')
       } catch {
         toast.error('打印失败')
+      }
+    }),
+
+  rotatePages: (id, indices, delta) =>
+    useUiStore.getState().runBusy('正在旋转页面…', async () => {
+      const doc = get().documents.find((d) => d.id === id)
+      if (!doc || indices.length === 0) return
+      try {
+        const bytes = await rotatePages(doc.bytes, indices, delta)
+        set((state) => ({
+          documents: patchDoc(state.documents, id, (d) => ({ ...d, bytes, dirty: true }))
+        }))
+        toast.success(`已旋转 ${indices.length} 页`)
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : '旋转失败')
+      }
+    }),
+
+  cropPages: (id, indices, margins) =>
+    useUiStore.getState().runBusy('正在裁剪页面…', async () => {
+      const doc = get().documents.find((d) => d.id === id)
+      if (!doc || indices.length === 0) return
+      try {
+        const bytes = await cropPages(doc.bytes, indices, margins)
+        set((state) => ({
+          documents: patchDoc(state.documents, id, (d) => ({ ...d, bytes, dirty: true }))
+        }))
+        toast.success(`已裁剪 ${indices.length} 页`)
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : '裁剪失败')
+      }
+    }),
+
+  mergeExternalPdfs: (id, atIndex) =>
+    useUiStore.getState().runBusy('正在合并外部 PDF…', async () => {
+      const doc = get().documents.find((d) => d.id === id)
+      if (!doc) return
+      try {
+        const files = await window.paperknife.openPdfs()
+        if (files.length === 0) return
+        const sources = files.map((file) => file.data)
+        const { bytes, addedCount } = await mergeExternalPdfs(doc.bytes, sources, atIndex)
+        set((state) => ({
+          documents: patchDoc(state.documents, id, (d) => ({
+            ...d,
+            bytes,
+            pageCount: d.pageCount + addedCount,
+            dirty: true
+          }))
+        }))
+        toast.success(`已合并 ${addedCount} 页（来自 ${files.length} 个文件）`)
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : '合并失败')
+      }
+    }),
+
+  applyWatermark: (id, indices, options) =>
+    useUiStore.getState().runBusy('正在添加水印…', async () => {
+      const doc = get().documents.find((d) => d.id === id)
+      if (!doc || indices.length === 0) return
+      try {
+        const png = await renderWatermarkPng(options)
+        const bytes = await addWatermark(doc.bytes, indices, options, png)
+        set((state) => ({
+          documents: patchDoc(state.documents, id, (d) => ({ ...d, bytes, dirty: true }))
+        }))
+        toast.success(`已给 ${indices.length} 页添加水印`)
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : '添加水印失败')
+      }
+    }),
+
+  extractPages: (id, indices, suggestedName) =>
+    useUiStore.getState().runBusy('正在生成选页 PDF…', async () => {
+      const doc = get().documents.find((d) => d.id === id)
+      if (!doc || indices.length === 0) return
+      try {
+        const bytes = await extractPages(doc.bytes, indices)
+        const path = await window.paperknife.savePdfPath(suggestedName)
+        if (!path) return
+        await window.paperknife.writeFile(path, bytes)
+        toast.success(`已导出 ${indices.length} 页到新 PDF`)
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : '生成选页 PDF 失败')
       }
     })
 }))

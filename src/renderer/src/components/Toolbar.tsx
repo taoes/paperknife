@@ -1,4 +1,20 @@
-import { FolderOpen, FilePlus2, Save, Printer, Scissors, Download, Plus, Copy, Trash2, BookOpen } from 'lucide-react'
+import {
+  FolderOpen,
+  FilePlus2,
+  Save,
+  Printer,
+  Scissors,
+  Download,
+  Plus,
+  Copy,
+  Trash2,
+  BookOpen,
+  RotateCw,
+  Crop,
+  Combine,
+  Droplet,
+  FileOutput
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -30,7 +46,23 @@ function ToolButton({
   )
 }
 
-export function Toolbar({ splitMode, onToggleSplit }: { splitMode: boolean; onToggleSplit: (mode: 'read' | 'split') => void }) {
+export function Toolbar({
+  splitMode,
+  onToggleSplit,
+  onRotate,
+  onCrop,
+  onMerge,
+  onWatermark,
+  onExtract
+}: {
+  splitMode: boolean
+  onToggleSplit: (mode: 'read' | 'split') => void
+  onRotate: () => void
+  onCrop: () => void
+  onMerge: () => void
+  onWatermark: () => void
+  onExtract: () => void
+}) {
   const { documents, activeId, openFiles, createDocument, saveDocument, printDocument, appendPage, duplicatePageAt, removePageAt } =
     useDocumentStore()
   const active = documents.find((d) => d.id === activeId)
@@ -83,6 +115,22 @@ export function Toolbar({ splitMode, onToggleSplit }: { splitMode: boolean; onTo
       </ToolButton>
       <ToolButton label="删除末页" onClick={handleDelete} disabled={!active || (active?.pageCount ?? 0) <= 1}>
         <Trash2 className="h-[17px] w-[17px]" />
+      </ToolButton>
+      <Separator orientation="vertical" className="mx-1.5 h-5" />
+      <ToolButton label="当前页顺时针旋转 90°" onClick={onRotate} disabled={!active}>
+        <RotateCw className="h-[17px] w-[17px]" />
+      </ToolButton>
+      <ToolButton label="裁剪页面" onClick={onCrop} disabled={!active}>
+        <Crop className="h-[17px] w-[17px]" />
+      </ToolButton>
+      <ToolButton label="合并外部 PDF" onClick={onMerge} disabled={!active}>
+        <Combine className="h-[17px] w-[17px]" />
+      </ToolButton>
+      <ToolButton label="添加文字水印" onClick={onWatermark} disabled={!active}>
+        <Droplet className="h-[17px] w-[17px]" />
+      </ToolButton>
+      <ToolButton label="自定义选取页面生成 PDF" onClick={onExtract} disabled={!active}>
+        <FileOutput className="h-[17px] w-[17px]" />
       </ToolButton>
       <Separator orientation="vertical" className="mx-1.5 h-5" />
       <div className="flex items-center rounded-lg bg-black/[0.05] p-0.5">
