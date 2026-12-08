@@ -15,6 +15,11 @@ function createWindow() {
     minHeight: 680,
     title: 'Paperknife',
     backgroundColor: '#f2f2f7',
+    // macOS 隐藏原生标题栏（深色模式下会变成黑条），改用工具栏承载红绿灯，
+    // 与浅色 macOS 风格保持一致；Windows/Linux 保留原生标题栏。
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 17, y: 16 } }
+      : {}),
     show: false,
     icon: join(__dirname, '../../resources/icon.png'),
     webPreferences: {

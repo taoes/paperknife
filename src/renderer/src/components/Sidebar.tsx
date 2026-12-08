@@ -578,18 +578,30 @@ export function Sidebar({
                                 onPointerDown={(event) => draft.onPointerDown(event, index)}
                                 onContextMenu={draft.interceptContextMenu}
                                 className={cn(
-                                  'relative flex cursor-pointer items-center gap-1.5 rounded px-1.5 py-1 text-[11.5px] transition-colors',
+                                  'relative flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-[11.5px] transition-all',
                                   selectedPage === index
-                                    ? 'bg-card text-foreground shadow-sm'
+                                    ? 'bg-primary/[0.10] font-medium text-foreground ring-1 ring-inset ring-primary/30'
                                     : 'text-muted-foreground hover:bg-black/[0.05]',
                                   draft.dragging && draft.dragFrom === index && 'opacity-40',
                                   draft.dragging && draft.dropIndex === index && 'bg-primary/10'
                                 )}
                               >
+                                {selectedPage === index && !draft.dragging && (
+                                  <span className="pointer-events-none absolute -left-px top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r-full bg-primary" />
+                                )}
                                 {draft.dragging && draft.dropIndex === index && draft.dragFrom !== index && (
                                   <span className="pointer-events-none absolute -top-px left-0 right-0 z-10 h-0.5 rounded-full bg-primary" />
                                 )}
-                                <span className="w-4 shrink-0 text-right tabular-nums opacity-60">{index + 1}</span>
+                                <span
+                                  className={cn(
+                                    'flex h-[17px] min-w-[19px] shrink-0 items-center justify-center rounded px-0.5 text-[10.5px] tabular-nums',
+                                    selectedPage === index
+                                      ? 'bg-primary font-semibold text-primary-foreground'
+                                      : 'opacity-60'
+                                  )}
+                                >
+                                  {index + 1}
+                                </span>
                                 <span className="truncate">第 {index + 1} 页</span>
                               </div>
                             </ContextMenuTrigger>

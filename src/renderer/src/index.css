@@ -47,6 +47,19 @@
   }
 }
 
+/* 自定义标题栏：工具栏作为拖拽区，内部控件保持可点击 */
+.titlebar-drag {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+.titlebar-drag button,
+.titlebar-drag a,
+.titlebar-drag input,
+.titlebar-drag [role='button'] {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
 /* macOS 毛玻璃侧边栏 */
 .mac-sidebar {
   background-color: hsl(var(--sidebar) / 0.72);

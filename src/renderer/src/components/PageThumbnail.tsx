@@ -73,20 +73,32 @@ export function PageThumbnail({ pdf, pageNumber, active, onClick }: PageThumbnai
       onClick={onClick}
       title={`第 ${pageNumber} 页`}
       className={cn(
-        'flex w-full flex-col items-center gap-1 rounded-md p-1.5 text-left transition-colors',
-        active ? 'bg-primary/12 ring-1 ring-primary/25' : 'hover:bg-black/[0.05]'
+        'relative flex w-full flex-col items-center gap-1 rounded-lg p-1.5 text-left transition-all',
+        active
+          ? 'bg-primary/[0.09] ring-2 ring-inset ring-primary/50'
+          : 'ring-1 ring-inset ring-transparent hover:bg-black/[0.05]'
       )}
     >
+      {active && (
+        <span className="absolute -left-px top-1/2 h-7 w-[3px] -translate-y-1/2 rounded-r-full bg-primary" />
+      )}
       <div
-        className="relative shrink-0 overflow-hidden rounded-[2px] border border-black/10 bg-white shadow-sm"
+        className={cn(
+          'relative shrink-0 overflow-hidden rounded-[3px] bg-white shadow-sm transition-all',
+          active
+            ? 'border-[1.5px] border-primary ring-2 ring-primary/15'
+            : 'border border-black/10'
+        )}
         style={{ width: size.width, height: size.height }}
       >
         <canvas ref={canvasRef} className="block" />
       </div>
       <span
         className={cn(
-          'text-[10.5px] tabular-nums',
-          active ? 'font-semibold text-primary' : 'text-muted-foreground'
+          'flex h-[17px] min-w-[22px] items-center justify-center rounded px-1 text-[10.5px] tabular-nums transition-all',
+          active
+            ? 'bg-primary font-semibold text-primary-foreground shadow-sm'
+            : 'text-muted-foreground'
         )}
       >
         {pageNumber}

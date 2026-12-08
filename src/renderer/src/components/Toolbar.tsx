@@ -69,6 +69,8 @@ export function Toolbar({
   const { documents, activeId, openFiles, createDocument, saveDocument, printDocument, appendPage, duplicatePageAt, removePageAt } =
     useDocumentStore()
   const active = documents.find((d) => d.id === activeId)
+  // macOS 隐藏了原生标题栏，工具栏兼作拖拽区，并给左上角红绿灯留出空间
+  const isMac = window.paperknife.platform === 'darwin'
 
   const handleOpen = async () => {
     const files = await window.paperknife.openPdfs()
@@ -96,7 +98,12 @@ export function Toolbar({
   }
 
   return (
-    <div className="flex h-12 shrink-0 items-center gap-1 border-b border-black/[0.08] bg-card/70 px-3 backdrop-blur-xl">
+    <div
+      className={cn(
+        'titlebar-drag flex h-12 shrink-0 items-center gap-1 border-b border-black/[0.08] bg-card/70 backdrop-blur-xl',
+        isMac ? 'pl-[76px] pr-3' : 'px-3'
+      )}
+    >
       <ToolButton label="打开 PDF" onClick={handleOpen}>
         <FolderOpen className="h-[17px] w-[17px]" />
       </ToolButton>
