@@ -87,6 +87,8 @@ export interface PaperknifeAPI {
   copyPath: (path: string) => Promise<void>
   /** 用系统默认浏览器打开外部链接 */
   openExternal: (url: string) => Promise<void>
+  /** 用系统默认程序打开本地文件（PDF），返回是否成功 */
+  openPath: (path: string) => Promise<boolean>
   /** 读取应用图标 PNG 的 data URL，用于关于窗口展示 */
   getAppIcon: () => Promise<string | null>
   /** 应用版本号 */

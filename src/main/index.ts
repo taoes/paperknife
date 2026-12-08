@@ -203,6 +203,13 @@ ipcMain.handle('shell:openExternal', async (_event, url: string) => {
   if (/^https?:\/\//i.test(url)) await shell.openExternal(url)
 })
 
+/** 用系统默认程序打开本地 PDF；shell.openPath 返回空串表示成功 */
+ipcMain.handle('shell:openPath', async (_event, path: string) => {
+  if (!path) return false
+  const error = await shell.openPath(path)
+  return error === ''
+})
+
 /** 关于窗口展示的应用图标（PNG → data URL） */
 ipcMain.handle('app:getIcon', async () => {
   try {

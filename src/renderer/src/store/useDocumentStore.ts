@@ -37,6 +37,7 @@ import {
 } from '../core/documentTools'
 import { collectPageTexts } from '../core/textExtract'
 import { useUiStore } from './useUiStore'
+import { useSaveDialogStore } from './useSaveDialogStore'
 
 export interface PdfDocument {
   id: string
@@ -389,7 +390,11 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
           data: part.bytes
         }))
         await window.paperknife.writeFiles(directory, files)
-        toast.success(`已按每 ${groupSize} 页拆成 ${parts.length} 个 PDF`)
+        useSaveDialogStore.getState().show({
+          title: `已按每 ${groupSize} 页拆成 ${parts.length} 个 PDF`,
+          paths: [directory],
+          kind: 'folder'
+        })
       } catch (error) {
         toast.error(error instanceof Error ? error.message : '按页码分割失败')
       }
@@ -406,7 +411,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         set((state) => ({
           documents: patchDoc(state.documents, id, (d) => ({ ...d, dirty: false, path }))
         }))
-        toast.success('已保存')
+        useSaveDialogStore.getState().show({ title: '已保存', paths: [path], kind: 'file' })
         return true
       } catch {
         toast.error('保存失败')
@@ -426,7 +431,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         set((state) => ({
           documents: patchDoc(state.documents, id, (d) => ({ ...d, dirty: false, path }))
         }))
-        toast.success(`已另存为 ${path.split(/[\\/]/).pop()}`)
+        useSaveDialogStore.getState().show({ title: '已另存为', paths: [path], kind: 'file' })
         return true
       } catch {
         toast.error('另存为失败')
@@ -524,7 +529,11 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         const path = await window.paperknife.savePdfPath(suggestedName)
         if (!path) return
         await window.paperknife.writeFile(path, bytes)
-        toast.success(`已导出 ${indices.length} 页到新 PDF`)
+        useSaveDialogStore.getState().show({
+          title: '已导出选页 PDF',
+          paths: [path],
+          kind: 'file'
+        })
       } catch (error) {
         toast.error(error instanceof Error ? error.message : '生成选页 PDF 失败')
       }
@@ -605,7 +614,11 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         if (!path) return
         await window.paperknife.writeFile(path, bytes)
         const perSheet = columns * rows
-        toast.success(`已拼成 ${Math.ceil(indices.length / perSheet)} 页`)
+        useSaveDialogStore.getState().show({
+          title: `已拼成 ${Math.ceil(indices.length / perSheet)} 页`,
+          paths: [path],
+          kind: 'file'
+        })
       } catch (error) {
         toast.error(error instanceof Error ? error.message : '拼版失败')
       }

@@ -7,6 +7,7 @@ import { computeRanges, type SplitDirection } from '@/core/splitter'
 import { useDocumentStore } from '@/store/useDocumentStore'
 import { useSplitStore } from '@/store/useSplitStore'
 import { useUiStore } from '@/store/useUiStore'
+import { useSaveDialogStore } from '@/store/useSaveDialogStore'
 import { cn } from '@/lib/utils'
 
 export function SplitWorkspace({
@@ -56,7 +57,11 @@ export function SplitWorkspace({
       if (!path) return
       try {
         await window.paperknife.writeFile(path, bytes)
-        toast.success(`已导出 ${segmentCount} 页到新文件`)
+        useSaveDialogStore.getState().show({
+          title: `已导出 ${segmentCount} 页`,
+          paths: [path],
+          kind: 'file'
+        })
       } catch {
         toast.error('导出保存失败')
       }

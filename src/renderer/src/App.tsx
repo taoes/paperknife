@@ -19,10 +19,12 @@ import { SearchPanel } from '@/components/SearchPanel'
 import { CloseConfirmDialog, type CloseChoice } from '@/components/CloseConfirmDialog'
 import { AboutDialog } from '@/components/AboutDialog'
 import { TutorialDialog } from '@/components/TutorialDialog'
+import { SaveResultDialog } from '@/components/SaveResultDialog'
 import { useDocumentStore } from '@/store/useDocumentStore'
 import { useSplitStore } from '@/store/useSplitStore'
 import { useUiStore } from '@/store/useUiStore'
 import { useSearchStore } from '@/store/useSearchStore'
+import { useSaveDialogStore } from '@/store/useSaveDialogStore'
 import type { DocumentMeta } from '@/core/documentTools'
 
 export default function App() {
@@ -143,7 +145,11 @@ export default function App() {
       if (!path) return
       try {
         await window.paperknife.writeFile(path, bytes)
-        toast.success('已导出切分结果到新文件')
+        useSaveDialogStore.getState().show({
+          title: '已导出切分结果',
+          paths: [path],
+          kind: 'file'
+        })
       } catch {
         toast.error('导出保存失败')
       }
@@ -459,6 +465,7 @@ export default function App() {
         />
         <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />
         <TutorialDialog open={tutorialOpen} onOpenChange={setTutorialOpen} />
+        <SaveResultDialog />
         <Toaster position="top-center" richColors closeButton />
       </div>
     </TooltipProvider>
