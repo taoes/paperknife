@@ -10,7 +10,13 @@ import {
   insertBlankPage,
   reorderPage
 } from '../core/pdfEngine'
-import { computeRanges, splitDocumentByPages, splitPageHorizontally, splitPageInDocument } from '../core/splitter'
+import {
+  computeRanges,
+  splitDocumentByPages,
+  splitPageHorizontally,
+  splitPageInDocument,
+  type SplitDirection
+} from '../core/splitter'
 import {
   addWatermark,
   cropPages,
@@ -85,8 +91,8 @@ interface DocumentState {
   saveDocument: (id: string) => Promise<boolean>
   saveDocumentAs: (id: string) => Promise<boolean>
   printDocument: (id: string) => Promise<void>
-  exportSplit: (id: string, pageIndex: number, ratios: number[]) => Promise<Uint8Array | null>
-  replacePageWithSplit: (id: string, pageIndex: number, ratios: number[]) => Promise<void>
+  exportSplit: (id: string, pageIndex: number, ratios: number[], direction?: SplitDirection) => Promise<Uint8Array | null>
+  replacePageWithSplit: (id: string, pageIndex: number, ratios: number[], direction?: SplitDirection) => Promise<void>
   /** 按每 N 页一组把整个文档拆成多个 PDF 并写入所选文件夹 */
   splitByPages: (id: string, groupSize: number) => Promise<void>
 
@@ -338,24 +344,24 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       }
     }),
 
-  exportSplit: (id, pageIndex, ratios) =>
+  exportSplit: (id, pageIndex, ratios, direction = 'horizontal') =>
     useUiStore.getState().runBusy('正在切分页面…', async () => {
       const doc = get().documents.find((d) => d.id === id)
       if (!doc) return null
       try {
-        return await splitPageHorizontally(doc.bytes, pageIndex, ratios)
+        return await splitPageHorizontally(doc.bytes, pageIndex, ratios, { direction })
       } catch (error) {
         toast.error(error instanceof Error ? error.message : '切分失败')
         return null
       }
     }),
 
-  replacePageWithSplit: (id, pageIndex, ratios) =>
+  replacePageWithSplit: (id, pageIndex, ratios, direction = 'horizontal') =>
     useUiStore.getState().runBusy('正在切分并替换页面…', async () => {
       const doc = get().documents.find((d) => d.id === id)
       if (!doc) return
       try {
-        const bytes = await splitPageInDocument(doc.bytes, pageIndex, ratios)
+        const bytes = await splitPageInDocument(doc.bytes, pageIndex, ratios, { direction })
         // 切分后页数 = 原页数 - 被替换的 1 页 + 切出的段数；无需重新解析字节
         const pageCount = doc.pageCount - 1 + computeRanges(ratios).length
         set((state) => ({

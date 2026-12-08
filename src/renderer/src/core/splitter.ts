@@ -4,11 +4,19 @@ export interface SplitRange {
   /** 相对页高，0 = 顶部，1 = 底部 */
   top: number
   bottom: number
+  /** 相对页宽，0 = 左，1 = 右（垂直切分用） */
+  left: number
+  right: number
 }
+
+/** 切分方向：horizontal = 横线上下切，vertical = 竖线左右切 */
+export type SplitDirection = 'horizontal' | 'vertical'
 
 export interface SplitOptions {
   /** 分割线之间以及距页边的最小间距，默认 0.02 */
   minGap?: number
+  /** 切分方向，默认 horizontal */
+  direction?: SplitDirection
 }
 
 /** 页面矩形，PDF 用户坐标系（左下角为原点） */
@@ -45,7 +53,7 @@ export function computeRanges(ratios: number[], minGap = 0.02): SplitRange[] {
   const bounds = [0, ...lines, 1]
   const ranges: SplitRange[] = []
   for (let i = 0; i < bounds.length - 1; i++) {
-    ranges.push({ top: bounds[i], bottom: bounds[i + 1] })
+    ranges.push({ top: bounds[i], bottom: bounds[i + 1], left: bounds[i], right: bounds[i + 1] })
   }
   return ranges
 }
@@ -75,23 +83,42 @@ export function getVisibleRect(page: PDFPage): PageRect {
 }
 
 /**
- * 把「屏幕上的纵向比例区间」换算成 PDF 用户坐标系中的矩形。
+ * 把「屏幕上的比例区间」换算成 PDF 用户坐标系中的矩形。
  *
  * 比例是在渲染结果上量出来的，而渲染结果按 /Rotate 旋转过，所以换算必须
- * 把旋转考虑进去：
- *   - 0°   屏幕向下 = 用户空间 y 减小
- *   - 180° 屏幕向下 = 用户空间 y 增大
- *   - 90°/270° 屏幕向下 = 用户空间 x 变化（横向切线在用户空间里是竖直的）
+ * 把旋转考虑进去。屏幕两轴到用户空间的映射（顺时针旋转）：
+ *
+ *   方向      0°          90°         180°        270°
+ *   向下      y 减小      x 增大      y 增大      x 减小
+ *   向右      x 增大      y 增大      x 减小      y 减小
+ *
+ * horizontal 按「向下」轴切（横线），vertical 按「向右」轴切（竖线）。
  */
 export function bandToRect(
   rect: PageRect,
   rotation: PageRotation,
-  range: SplitRange
+  range: SplitRange,
+  direction: SplitDirection = 'horizontal'
 ): PageRect {
   const { x, y, width, height } = rect
+
+  if (direction === 'vertical') {
+    const { left, right } = range
+    const span = right - left
+    switch (rotation) {
+      case 90:
+        return { x, y: y + height * left, width, height: height * span }
+      case 180:
+        return { x: x + width * (1 - right), y, width: width * span, height }
+      case 270:
+        return { x, y: y + height * (1 - right), width, height: height * span }
+      default:
+        return { x: x + width * left, y, width: width * span, height }
+    }
+  }
+
   const { top, bottom } = range
   const span = bottom - top
-
   switch (rotation) {
     case 90:
       return { x: x + width * top, y, width: width * span, height }
@@ -108,13 +135,17 @@ export function bandToRect(
  * 按页面自身的可见区域与旋转角，把比例区间换算成用户坐标矩形。
  * 每次切分都基于「这张页当前看到的样子」，因此可以连续多次切分。
  */
-export function computeSliceRects(page: PDFPage, ranges: SplitRange[]): PageRect[] {
+export function computeSliceRects(
+  page: PDFPage,
+  ranges: SplitRange[],
+  direction: SplitDirection = 'horizontal'
+): PageRect[] {
   const visible = getVisibleRect(page)
   if (visible.width <= 0 || visible.height <= 0) {
     throw new Error('页面没有可切分的可见区域')
   }
   const rotation = readRotation(page)
-  return ranges.map((range) => bandToRect(visible, rotation, range))
+  return ranges.map((range) => bandToRect(visible, rotation, range, direction))
 }
 
 /**
@@ -139,7 +170,7 @@ export async function splitPageHorizontally(
 
   const index = Math.max(0, Math.min(pageIndex, count - 1))
   const ranges = computeRanges(ratios, options.minGap)
-  const rects = computeSliceRects(source.getPage(index), ranges)
+  const rects = computeSliceRects(source.getPage(index), ranges, options.direction)
 
   const target = await PDFDocument.create()
   for (const rect of rects) {
@@ -204,7 +235,7 @@ export async function splitPageInDocument(
 
   const index = Math.max(0, Math.min(pageIndex, count - 1))
   const ranges = computeRanges(ratios, options.minGap)
-  const rects = computeSliceRects(source.getPage(index), ranges)
+  const rects = computeSliceRects(source.getPage(index), ranges, options.direction)
 
   const target = await PDFDocument.create()
   for (let i = 0; i < count; i++) {

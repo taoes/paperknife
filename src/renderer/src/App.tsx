@@ -120,24 +120,24 @@ export default function App() {
 
   const handleReplaceSplit = async () => {
     if (!active) return
-    const current = useSplitStore.getState().ratios
+    const { ratios: current, direction } = useSplitStore.getState()
     if (current.length === 0) {
       toast.error('请先添加至少一条分割线')
       return
     }
-    await replacePageWithSplit(active.id, safePage, current)
+    await replacePageWithSplit(active.id, safePage, current, direction)
     clearLines()
   }
 
   const handleExportSplit = async () => {
     if (!active) return
-    const current = useSplitStore.getState().ratios
+    const { ratios: current, direction } = useSplitStore.getState()
     if (current.length === 0) {
       toast.error('请先添加至少一条分割线')
       return
     }
     await useUiStore.getState().runBusy('正在导出 PDF…', async () => {
-      const bytes = await exportSplit(active.id, safePage, current)
+      const bytes = await exportSplit(active.id, safePage, current, direction)
       if (!bytes) return
       const path = await window.paperknife.savePdfPath(active.name.replace(/\.pdf$/i, '') + '-切分.pdf')
       if (!path) return

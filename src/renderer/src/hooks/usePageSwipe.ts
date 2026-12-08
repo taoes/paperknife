@@ -1,11 +1,16 @@
 import { useEffect, useRef } from 'react'
 
+/** 翻页手势方向：vertical 上下滑，horizontal 左右滑 */
+export type SwipeAxis = 'vertical' | 'horizontal'
+
 export interface PageSwipeOptions {
   enabled: boolean
   canNext: boolean
   canPrev: boolean
   onNext: () => void
   onPrev: () => void
+  /** 手势方向，默认 vertical（上下滑翻页） */
+  axis?: SwipeAxis
   /** 双指触摸开始时触发，供画线逻辑撤销单指误触 */
   onMultiTouchStart?: () => void
 }
@@ -19,7 +24,7 @@ const WHEEL_IDLE_MS = 160
  * 双指翻页手势：
  * - 触控板双指滑动 → wheel 事件（含 deltaMode 归一化与惯性去重）
  * - 触屏双指滑动 → touchstart/touchend 双指位移
- * - 上滑（content 向上）= 下一页，下滑 = 上一页
+ * - 纵向：上滑 = 下一页，下滑 = 上一页；横向：左滑 = 下一页，右滑 = 上一页
  */
 export function usePageSwipe<T extends HTMLElement>(
   ref: React.RefObject<T>,
@@ -55,7 +60,8 @@ export function usePageSwipe<T extends HTMLElement>(
       if (!o.enabled) return
       e.preventDefault()
       const factor = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1
-      const delta = e.deltaY * factor
+      const raw = optionsRef.current.axis === 'horizontal' ? e.deltaX : e.deltaY
+      const delta = raw * factor
       if (delta === 0) return
       if (Math.sign(delta) !== Math.sign(wheelAccum)) wheelAccum = 0
       wheelAccum += delta
@@ -67,13 +73,15 @@ export function usePageSwipe<T extends HTMLElement>(
       }
     }
 
-    let startY = 0
+    let startPos = 0
     let startedMulti = false
+
+    const touchPos = (t: Touch) => optionsRef.current.axis === 'horizontal' ? t.clientX : t.clientY
 
     const handleTouchStart = (e: TouchEvent) => {
       if (e.touches.length >= 2) {
         startedMulti = true
-        startY = (e.touches[0].clientY + e.touches[1].clientY) / 2
+        startPos = (touchPos(e.touches[0]) + touchPos(e.touches[1])) / 2
         e.preventDefault()
         optionsRef.current.onMultiTouchStart?.()
       } else {
@@ -86,8 +94,8 @@ export function usePageSwipe<T extends HTMLElement>(
       startedMulti = false
       const changed = e.changedTouches
       if (changed.length < 2) return
-      const endY = (changed[0].clientY + changed[1].clientY) / 2
-      const delta = startY - endY
+      const endPos = (touchPos(changed[0]) + touchPos(changed[1])) / 2
+      const delta = startPos - endPos
       if (Math.abs(delta) >= TOUCH_THRESHOLD) tryFire(delta > 0 ? 1 : -1)
     }
 

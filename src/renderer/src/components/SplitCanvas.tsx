@@ -3,6 +3,7 @@ import * as pdfjs from 'pdfjs-dist'
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { cn } from '@/lib/utils'
 import { usePageSwipe } from '@/hooks/usePageSwipe'
+import type { SplitDirection } from '@/core/splitter'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerSrc
 
@@ -12,6 +13,7 @@ interface SplitCanvasProps {
   ratios: number[]
   onChange: (ratios: number[]) => void
   splitMode: boolean
+  direction?: SplitDirection
   canNext?: boolean
   canPrev?: boolean
   onNextPage?: () => void
@@ -29,6 +31,7 @@ export function SplitCanvas({
   ratios,
   onChange,
   splitMode,
+  direction = 'horizontal',
   canNext = false,
   canPrev = false,
   onNextPage = () => {},
@@ -45,11 +48,15 @@ export function SplitCanvas({
   const [rendered, setRendered] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const vertical = direction === 'vertical'
+
   // 双指滑动翻页；双指开始时撤销第一根手指可能误画的线
   usePageSwipe(containerRef, {
     enabled: true,
     canNext,
     canPrev,
+    // 垂直切分页面变窄，改用左右滑动翻页更自然
+    axis: vertical ? 'horizontal' : 'vertical',
     onNext: onNextPage,
     onPrev: onPrevPage,
     onMultiTouchStart: () => {
@@ -116,9 +123,12 @@ export function SplitCanvas({
     }
   }, [bytes, pageIndex, availableSize.width, availableSize.height])
 
-  const getRatio = (clientY: number, element: HTMLElement) => {
+  /** 按当前方向读取指针位置比例：horizontal 取纵向 Y，vertical 取横向 X */
+  const getRatio = (clientX: number, clientY: number, element: HTMLElement) => {
     const rect = element.getBoundingClientRect()
-    return Math.max(0, Math.min(1, (clientY - rect.top) / rect.height))
+    const pos = vertical ? clientX - rect.left : clientY - rect.top
+    const size = vertical ? rect.width : rect.height
+    return Math.max(0, Math.min(1, pos / size))
   }
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -133,9 +143,9 @@ export function SplitCanvas({
     if (multiTouchRef.current) return
 
     const element = event.currentTarget
-    const ratio = getRatio(event.clientY, element)
+    const ratio = getRatio(event.clientX, event.clientY, element)
     const rect = element.getBoundingClientRect()
-    const threshold = 10 / rect.height
+    const threshold = 10 / (vertical ? rect.width : rect.height)
 
     let nearestIndex = -1
     let nearestDistance = Infinity
@@ -159,7 +169,7 @@ export function SplitCanvas({
   const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     if (dragIndexRef.current === null || multiTouchRef.current) return
     const next = [...ratios]
-    next[dragIndexRef.current] = getRatio(event.clientY, event.currentTarget)
+    next[dragIndexRef.current] = getRatio(event.clientX, event.clientY, event.currentTarget)
     onChange(next)
   }
 
@@ -181,7 +191,7 @@ export function SplitCanvas({
 
   const handleDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
     if (multiTouchRef.current) return
-    const ratio = getRatio(event.clientY, event.currentTarget)
+    const ratio = getRatio(event.clientX, event.clientY, event.currentTarget)
     const rect = event.currentTarget.getBoundingClientRect()
     let nearestIndex = -1
     let nearestDistance = Infinity
@@ -192,7 +202,7 @@ export function SplitCanvas({
         nearestIndex = index
       }
     })
-    if (nearestIndex >= 0 && nearestDistance < 14 / rect.height) {
+    if (nearestIndex >= 0 && nearestDistance < 14 / (vertical ? rect.width : rect.height)) {
       onChange(ratios.filter((_, index) => index !== nearestIndex))
     }
   }
@@ -205,6 +215,7 @@ export function SplitCanvas({
       ref={containerRef}
       className="relative flex-1 overflow-hidden bg-[#e8e8ed]"
       data-page={pageIndex}
+      data-direction={direction}
     >
       {error && (
         <div className="absolute inset-0 flex items-center justify-center text-sm text-destructive">
@@ -235,30 +246,52 @@ export function SplitCanvas({
               onPointerCancel={handlePointerUp}
               onDoubleClick={handleDoubleClick}
             >
-              {bounds.slice(0, -1).map((top, index) => (
-                <div
-                  key={`slice-${index}`}
-                  className={cn(
-                    'pointer-events-none absolute inset-x-0',
-                    index % 2 === 0 ? 'bg-primary/[0.07]' : 'bg-transparent'
-                  )}
-                  style={{ top: `${top * 100}%`, height: `${(bounds[index + 1] - top) * 100}%` }}
-                >
-                  <span className="absolute right-2 top-1 rounded bg-primary/80 px-1.5 py-0.5 text-[10px] font-medium text-white">
-                    第 {index + 1} 段
-                  </span>
-                </div>
-              ))}
+              {bounds.slice(0, -1).map((start, index) => {
+                const span = bounds[index + 1] - start
+                return (
+                  <div
+                    key={`slice-${index}`}
+                    className={cn(
+                      'pointer-events-none absolute',
+                      index % 2 === 0 ? 'bg-primary/[0.07]' : 'bg-transparent'
+                    )}
+                    style={
+                      vertical
+                        ? { left: `${start * 100}%`, top: 0, width: `${span * 100}%`, height: '100%' }
+                        : { top: `${start * 100}%`, left: 0, height: `${span * 100}%`, width: '100%' }
+                    }
+                  >
+                    <span
+                      className={cn(
+                        'absolute rounded bg-primary/80 px-1.5 py-0.5 text-[10px] font-medium text-white',
+                        vertical ? 'left-1 top-1' : 'right-2 top-1'
+                      )}
+                    >
+                      第 {index + 1} 段
+                    </span>
+                  </div>
+                )
+              })}
               {sortedLines.map((line, index) => (
                 <div
                   key={`line-${index}`}
-                  className="pointer-events-none absolute inset-x-0"
-                  style={{ top: `${line * 100}%` }}
+                  className={cn(
+                    'pointer-events-none absolute',
+                    vertical ? 'inset-y-0' : 'inset-x-0'
+                  )}
+                  style={vertical ? { left: `${line * 100}%` } : { top: `${line * 100}%` }}
                 >
-                  <div className="relative h-[2px] w-full -translate-y-1/2 bg-primary shadow-[0_0_0_1px_rgba(255,255,255,0.7)]">
-                    <div className="absolute -left-1 -top-[5px] h-3 w-3 rounded-full border-2 border-white bg-primary shadow-sm" />
-                    <div className="absolute -right-1 -top-[5px] h-3 w-3 rounded-full border-2 border-white bg-primary shadow-sm" />
-                  </div>
+                  {vertical ? (
+                    <div className="relative h-full w-[2px] -translate-x-1/2 bg-primary shadow-[0_0_0_1px_rgba(255,255,255,0.7)]">
+                      <div className="absolute -left-[5px] -top-1 h-3 w-3 rounded-full border-2 border-white bg-primary shadow-sm" />
+                      <div className="absolute -bottom-1 -left-[5px] h-3 w-3 rounded-full border-2 border-white bg-primary shadow-sm" />
+                    </div>
+                  ) : (
+                    <div className="relative h-[2px] w-full -translate-y-1/2 bg-primary shadow-[0_0_0_1px_rgba(255,255,255,0.7)]">
+                      <div className="absolute -left-1 -top-[5px] h-3 w-3 rounded-full border-2 border-white bg-primary shadow-sm" />
+                      <div className="absolute -right-1 -top-[5px] h-3 w-3 rounded-full border-2 border-white bg-primary shadow-sm" />
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
