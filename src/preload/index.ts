@@ -15,7 +15,10 @@ const api: PaperknifeAPI = {
   },
   platform: process.platform,
   showItemInFolder: (path) => ipcRenderer.invoke('shell:showItemInFolder', path),
-  copyPath: (path) => ipcRenderer.invoke('shell:copyPath', path)
+  copyPath: (path) => ipcRenderer.invoke('shell:copyPath', path),
+  openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
+  getAppIcon: () => ipcRenderer.invoke('app:getIcon'),
+  appVersion: ipcRenderer.sendSync('app:getVersion') as string
 }
 
 contextBridge.exposeInMainWorld('paperknife', api)

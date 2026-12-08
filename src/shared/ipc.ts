@@ -24,6 +24,8 @@ export type MenuAction =
   | 'split-replace'
   | 'split-export'
   | 'split-by-pages'
+  | 'about'
+  | 'tutorial'
 
 export interface PdfFilePayload {
   name: string
@@ -43,4 +45,10 @@ export interface PaperknifeAPI {
   platform: string
   showItemInFolder: (path: string) => Promise<void>
   copyPath: (path: string) => Promise<void>
+  /** 用系统默认浏览器打开外部链接 */
+  openExternal: (url: string) => Promise<void>
+  /** 读取应用图标 PNG 的 data URL，用于关于窗口展示 */
+  getAppIcon: () => Promise<string | null>
+  /** 应用版本号 */
+  appVersion: string
 }

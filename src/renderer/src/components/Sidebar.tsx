@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import * as pdfjs from 'pdfjs-dist'
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import {
@@ -49,6 +49,14 @@ const pageActions = [
   { key: 'remove', label: '删除当前页', icon: Trash2, tone: 'danger' }
 ] as const
 
+/** 页面功能区快捷键：仅在缩略图 / 页码列表获得焦点时生效，避免干扰全局快捷键 */
+const isTypingTarget = (target: EventTarget | null) => {
+  const el = target as HTMLElement | null
+  if (!el) return false
+  const tag = el.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable
+}
+
 export function Sidebar({
   selectedPage,
   onSelectPage
@@ -77,6 +85,7 @@ export function Sidebar({
   const [navMode, setNavMode] = useState<NavMode>('thumbnails')
   const [pageInput, setPageInput] = useState('')
   const [pdf, setPdf] = useState<pdfjs.PDFDocumentProxy | null>(null)
+  const pageAreaRef = useRef<HTMLDivElement>(null)
   const activeDoc = documents.find((d) => d.id === activeId)
 
   // 右键拖动排序：仅对当前展开的文档生效；被拖动页若正选中，跟随到新位置
@@ -147,6 +156,45 @@ export function Sidebar({
     else if (key === 'remove') removePageAt(docId, index)
   }
 
+  /**
+   * 页面功能区快捷键（焦点在缩略图 / 页码列表时生效）：
+   *   Ctrl/Cmd+C 复制页到剪贴板 · Ctrl/Cmd+V 贴到选中页之后
+   *   Delete/Backspace 删除 · Insert 后插空白页 · ↑/↓ 上下选页
+   * 只处理未被主进程菜单注册为 accelerator 的组合：
+   * 复制当前页（Ctrl/Cmd+D）、保存等仍由全局菜单统一处理，避免重复触发。
+   */
+  const handlePageAreaKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!activeDoc || isTypingTarget(event.target)) return
+    const mod = event.metaKey || event.ctrlKey
+    const key = event.key
+    const lower = key.toLowerCase()
+    const docId = activeDoc.id
+
+    if (mod && lower === 'c') {
+      event.preventDefault()
+      event.stopPropagation()
+      copyPageToClipboard(docId, selectedPage)
+    } else if (mod && lower === 'v') {
+      event.preventDefault()
+      event.stopPropagation()
+      if (pageClipboard) pastePageFromClipboard(docId, selectedPage + 1)
+    } else if (key === 'Delete' || key === 'Backspace') {
+      event.preventDefault()
+      event.stopPropagation()
+      if (activeDoc.pageCount > 1) removePageAt(docId, selectedPage)
+    } else if (key === 'Insert') {
+      event.preventDefault()
+      event.stopPropagation()
+      insertPage(docId, selectedPage + 1)
+    } else if (key === 'ArrowUp') {
+      event.preventDefault()
+      onSelectPage(Math.max(0, selectedPage - 1))
+    } else if (key === 'ArrowDown') {
+      event.preventDefault()
+      onSelectPage(Math.min(activeDoc.pageCount - 1, selectedPage + 1))
+    }
+  }
+
   const handleJump = (event: React.FormEvent) => {
     event.preventDefault()
     if (!activeDoc) return
@@ -177,6 +225,7 @@ export function Sidebar({
       <ContextMenuItem onSelect={() => copyPageToClipboard(docId, index)}>
         <ClipboardCopy className="h-3.5 w-3.5" />
         复制到剪切板
+        <ContextMenuShortcut>Ctrl+C</ContextMenuShortcut>
       </ContextMenuItem>
       <ContextMenuItem
         disabled={!pageClipboard}
@@ -184,6 +233,7 @@ export function Sidebar({
       >
         <ClipboardPaste className="h-3.5 w-3.5" />
         贴到此页之后
+        <ContextMenuShortcut>Ctrl+V</ContextMenuShortcut>
         {pageClipboard && (
           <ContextMenuShortcut className="max-w-[96px] truncate">
             {pageClipboard.sourceName} · 第 {pageClipboard.pageIndex + 1} 页
@@ -362,7 +412,14 @@ export function Sidebar({
                 </ContextMenu>
 
                 {isExpanded && isActive && (
-                  <div className="ml-4 border-l border-black/[0.08] pl-1.5">
+                  <div
+                    ref={pageAreaRef}
+                    tabIndex={0}
+                    data-page-area
+                    aria-label="页面列表，支持快捷键：Ctrl+C 复制、Ctrl+V 粘贴、Delete 删除、上下键选页"
+                    onKeyDown={handlePageAreaKeyDown}
+                    className="ml-4 border-l border-black/[0.08] pl-1.5 outline-none focus-visible:ring-1 focus-visible:ring-primary/40"
+                  >
                     {navMode === 'thumbnails' ? (
                       pdf ? (
                         <div className="space-y-0.5 pb-1" data-thumbnails>
@@ -391,7 +448,10 @@ export function Sidebar({
                                     pdf={pdf}
                                     pageNumber={index + 1}
                                     active={selectedPage === index}
-                                    onClick={() => onSelectPage(index)}
+                                    onClick={() => {
+                                      pageAreaRef.current?.focus()
+                                      onSelectPage(index)
+                                    }}
                                   />
                                 </div>
                               </ContextMenuTrigger>
@@ -412,7 +472,10 @@ export function Sidebar({
                           >
                             <ContextMenuTrigger asChild>
                               <div
-                                onClick={() => onSelectPage(index)}
+                                onClick={() => {
+                                  pageAreaRef.current?.focus()
+                                  onSelectPage(index)
+                                }}
                                 data-page-item={index + 1}
                                 data-sort-index={index}
                                 onPointerDown={(event) => draft.onPointerDown(event, index)}

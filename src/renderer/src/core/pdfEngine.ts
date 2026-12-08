@@ -35,14 +35,21 @@ export async function getPageSize(bytes: Uint8Array, pageIndex = 0): Promise<Pag
   return readPageSize(doc, pageIndex)
 }
 
-/** 通过重建文档的方式重排页面，规避 pdf-lib 没有 insertPage 的限制 */
+/**
+ * 通过重建文档的方式重排页面，规避 pdf-lib 没有 insertPage 的限制。
+ *
+ * 只 load 一次：build 回调拿到 source 后即可判断页数等元信息，避免调用方
+ * 为了判断而提前再 load 一次。回调返回字节表示「无需重建，直接返回原件」，
+ * 用于仅剩一页等无需修改的场景。
+ */
 async function rebuild(
   bytes: Uint8Array,
-  build: (source: PDFDocument, target: PDFDocument) => Promise<void>
+  build: (source: PDFDocument, target: PDFDocument) => Promise<Uint8Array | void>
 ): Promise<Uint8Array> {
   const source = await PDFDocument.load(bytes, LOAD_OPTIONS)
   const target = await PDFDocument.create()
-  await build(source, target)
+  const unchanged = await build(source, target)
+  if (unchanged) return unchanged
   return target.save()
 }
 
@@ -67,12 +74,11 @@ export async function insertBlankPage(bytes: Uint8Array, index: number): Promise
     const count = source.getPageCount()
     const at = Math.max(0, Math.min(index, count))
     const size = readPageSize(source)
+    // 一次批量复制所有页，再按目标顺序 addPage；不再逐页 await copyPages
+    const pages = await target.copyPages(source, source.getPageIndices())
     for (let i = 0; i <= count; i++) {
       if (i === at) target.addPage([size.width, size.height])
-      if (i < count) {
-        const [page] = await target.copyPages(source, [i])
-        target.addPage(page)
-      }
+      if (i < count) target.addPage(pages[i])
     }
   })
 }
@@ -83,26 +89,25 @@ export async function duplicatePage(bytes: Uint8Array, index: number): Promise<U
     const count = source.getPageCount()
     if (count === 0) return
     const at = Math.max(0, Math.min(index, count - 1))
+    // 一次批量复制：末尾追加一张 at 页的副本，addPage 时插到原页之后
+    const indices = [...source.getPageIndices(), at]
+    const pages = await target.copyPages(source, indices)
     for (let i = 0; i < count; i++) {
-      const [page] = await target.copyPages(source, [i])
-      target.addPage(page)
-      if (i === at) {
-        const [copy] = await target.copyPages(source, [i])
-        target.addPage(copy)
-      }
+      target.addPage(pages[i])
+      if (i === at) target.addPage(pages[count])
     }
   })
 }
 
 /** 删除 index 位置的页；仅剩一页时返回原 bytes */
 export async function deletePage(bytes: Uint8Array, index: number): Promise<Uint8Array> {
-  const source = await PDFDocument.load(bytes, LOAD_OPTIONS)
-  const count = source.getPageCount()
-  if (count <= 1) return bytes
-  const at = Math.max(0, Math.min(index, count - 1))
-  return rebuild(bytes, async (src, target) => {
-    const indices = src.getPageIndices().filter((i) => i !== at)
-    const pages = await target.copyPages(src, indices)
+  return rebuild(bytes, async (source, target) => {
+    const count = source.getPageCount()
+    // 页数判断放进 build 回调，避免为了判断而额外 load 一次
+    if (count <= 1) return bytes
+    const at = Math.max(0, Math.min(index, count - 1))
+    const indices = source.getPageIndices().filter((i) => i !== at)
+    const pages = await target.copyPages(source, indices)
     pages.forEach((page) => target.addPage(page))
   })
 }
@@ -117,19 +122,17 @@ export async function reorderPage(
   fromIndex: number,
   toIndex: number
 ): Promise<Uint8Array> {
-  const source = await PDFDocument.load(bytes, LOAD_OPTIONS)
-  const count = source.getPageCount()
-  if (count < 2) return bytes
-  const from = Math.max(0, Math.min(fromIndex, count - 1))
-  const to = Math.max(0, Math.min(toIndex, count - 1))
-  if (from === to) return bytes
+  return rebuild(bytes, async (source, target) => {
+    const count = source.getPageCount()
+    if (count < 2) return bytes
+    const from = Math.max(0, Math.min(fromIndex, count - 1))
+    const to = Math.max(0, Math.min(toIndex, count - 1))
+    if (from === to) return bytes
 
-  // 源页最终落到 to 这个索引上（目标页及其后的页顺延）。
-  const order = source.getPageIndices().filter((i) => i !== from)
-  order.splice(to, 0, from)
-
-  return rebuild(bytes, async (src, target) => {
-    const pages = await target.copyPages(src, order)
+    // 源页最终落到 to 这个索引上（目标页及其后的页顺延）。
+    const order = source.getPageIndices().filter((i) => i !== from)
+    order.splice(to, 0, from)
+    const pages = await target.copyPages(source, order)
     pages.forEach((page) => target.addPage(page))
   })
 }
@@ -155,13 +158,12 @@ export async function copyPageToDocument(
   const at = targetIndex === undefined ? count : Math.max(0, Math.min(targetIndex, count))
 
   const output = await PDFDocument.create()
+  // 一次复制目标文档所有页 + 一次复制来源页，替代循环里的逐页 await
   const [copied] = await output.copyPages(source, [from])
+  const targetPages = await output.copyPages(target, target.getPageIndices())
   for (let i = 0; i <= count; i++) {
     if (i === at) output.addPage(copied)
-    if (i < count) {
-      const [page] = await output.copyPages(target, [i])
-      output.addPage(page)
-    }
+    if (i < count) output.addPage(targetPages[i])
   }
   return output.save()
 }

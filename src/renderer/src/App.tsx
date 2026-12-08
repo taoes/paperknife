@@ -10,6 +10,8 @@ import { StatusBar } from '@/components/StatusBar'
 import { BusyOverlay } from '@/components/BusyOverlay'
 import { SplitByPagesDialog } from '@/components/SplitByPagesDialog'
 import { CloseConfirmDialog, type CloseChoice } from '@/components/CloseConfirmDialog'
+import { AboutDialog } from '@/components/AboutDialog'
+import { TutorialDialog } from '@/components/TutorialDialog'
 import { useDocumentStore } from '@/store/useDocumentStore'
 import { useSplitStore } from '@/store/useSplitStore'
 import { useUiStore } from '@/store/useUiStore'
@@ -40,6 +42,8 @@ export default function App() {
   const [selectedPage, setSelectedPage] = useState(0)
   const [jumpTo, setJumpTo] = useState<number | null>(null)
   const [splitByPagesOpen, setSplitByPagesOpen] = useState(false)
+  const [aboutOpen, setAboutOpen] = useState(false)
+  const [tutorialOpen, setTutorialOpen] = useState(false)
   const viewerRef = useRef<PdfViewerHandle>(null)
   const active = documents.find((d) => d.id === activeId)
 
@@ -201,6 +205,12 @@ export default function App() {
         case 'split-by-pages':
           if (active) setSplitByPagesOpen(true)
           break
+        case 'about':
+          setAboutOpen(true)
+          break
+        case 'tutorial':
+          setTutorialOpen(true)
+          break
       }
     })
   }, [active, safePage, splitMode, openFiles, createDocument, saveDocument, saveDocumentAs, printDocument, closeDocument, requestClose, appendPage, insertPage, duplicatePageAt, removePageAt, exportSplit, replacePageWithSplit, splitByPages])
@@ -258,6 +268,8 @@ export default function App() {
           name={documents.find((d) => d.id === pendingCloseId)?.name ?? ''}
           onChoose={handleCloseChoice}
         />
+        <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />
+        <TutorialDialog open={tutorialOpen} onOpenChange={setTutorialOpen} />
         <Toaster position="top-center" richColors closeButton />
       </div>
     </TooltipProvider>

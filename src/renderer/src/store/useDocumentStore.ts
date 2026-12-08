@@ -10,7 +10,7 @@ import {
   insertBlankPage,
   reorderPage
 } from '../core/pdfEngine'
-import { splitDocumentByPages, splitPageHorizontally, splitPageInDocument } from '../core/splitter'
+import { computeRanges, splitDocumentByPages, splitPageHorizontally, splitPageInDocument } from '../core/splitter'
 import { useUiStore } from './useUiStore'
 
 export interface PdfDocument {
@@ -226,7 +226,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       if (!clip || !doc) return
       try {
         const bytes = await copyPageToDocument(clip.bytes, clip.pageIndex, doc.bytes, index)
-        const pageCount = await getPageCount(bytes)
+        // 贴入固定增加一页，直接用 store 里的页数 +1，无需重新解析 PDF
+        const pageCount = doc.pageCount + 1
         set((state) => ({
           documents: patchDoc(state.documents, id, (d) => ({ ...d, bytes, pageCount, dirty: true }))
         }))
@@ -294,7 +295,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       if (!doc) return
       try {
         const bytes = await splitPageInDocument(doc.bytes, pageIndex, ratios)
-        const pageCount = await getPageCount(bytes)
+        // 切分后页数 = 原页数 - 被替换的 1 页 + 切出的段数；无需重新解析字节
+        const pageCount = doc.pageCount - 1 + computeRanges(ratios).length
         set((state) => ({
           documents: patchDoc(state.documents, id, (d) => ({ ...d, bytes, pageCount, dirty: true }))
         }))

@@ -159,3 +159,24 @@ ipcMain.handle('shell:showItemInFolder', async (_event, filePath: string) => {
 ipcMain.handle('shell:copyPath', async (_event, filePath: string) => {
   clipboard.writeText(filePath)
 })
+
+/** 用系统默认浏览器打开外部链接，只允许 http/https */
+ipcMain.handle('shell:openExternal', async (_event, url: string) => {
+  if (/^https?:\/\//i.test(url)) await shell.openExternal(url)
+})
+
+/** 关于窗口展示的应用图标（PNG → data URL） */
+ipcMain.handle('app:getIcon', async () => {
+  try {
+    const iconPath = join(__dirname, '../../resources/icon.png')
+    const data = await readFile(iconPath)
+    return `data:image/png;base64,${data.toString('base64')}`
+  } catch {
+    return null
+  }
+})
+
+/** 同步读取应用版本号，供 preload 暴露给渲染层 */
+ipcMain.on('app:getVersion', (event) => {
+  event.returnValue = app.getVersion()
+})
