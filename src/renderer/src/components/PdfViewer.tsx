@@ -50,6 +50,12 @@ export const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function Pd
   const onPageChangeRef = useRef(onPageChange)
   onPageChangeRef.current = onPageChange
 
+  /** 当前实际生效的比例，滚轮 / 捏合 / 工具栏共用，避免基准不一致导致比例跳变 */
+  const scaleRef = useRef(1)
+  /** rAF 合帧：一帧内的多次手势更新只提交一次 state，避免每帧全量重绘 */
+  const pendingScaleRef = useRef<number | null>(null)
+  const rafRef = useRef<number | null>(null)
+
   // 加载文档与每页基准尺寸
   useEffect(() => {
     let cancelled = false
@@ -112,7 +118,64 @@ export const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function Pd
   )
 
   const firstScale = dims.length > 0 ? scaleFor(0) : 1
+  // 每次渲染都同步当前生效比例，供手势处理函数读取（不依赖闭包里的旧值）
+  scaleRef.current = firstScale
   const zoomPercent = Math.round(firstScale * 100)
+
+  const clampScale = useCallback(
+    (value: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, value)),
+    []
+  )
+
+  /** 取消挂起的合帧更新（切换到 fit 模式 / 按钮操作时调用，防止覆盖） */
+  const cancelPendingScale = useCallback(() => {
+    pendingScaleRef.current = null
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
+  }, [])
+
+  /** 同步提交比例（供工具栏按钮等非高频操作使用） */
+  const commitScale = useCallback(
+    (next: number) => {
+      cancelPendingScale()
+      setCustomScale(clampScale(next))
+      setZoomMode('custom')
+    },
+    [cancelPendingScale, clampScale]
+  )
+
+  /** rAF 合帧提交：高频手势用，一帧只更新一次 state */
+  const scheduleScale = useCallback(
+    (next: number) => {
+      pendingScaleRef.current = clampScale(next)
+      if (rafRef.current !== null) return
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null
+        const value = pendingScaleRef.current
+        if (value !== null) {
+          setCustomScale(value)
+          setZoomMode('custom')
+        }
+      })
+    },
+    [clampScale]
+  )
+
+  /** 切换到适合宽度 / 适合页面 */
+  const applyFitMode = useCallback(
+    (mode: 'fit-width' | 'fit-page') => {
+      cancelPendingScale()
+      setZoomMode(mode)
+    },
+    [cancelPendingScale]
+  )
+
+  // 卸载时取消挂起的帧
+  useEffect(() => () => {
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
+  }, [])
 
   // 滚动同步页码
   const handleScroll = useCallback(() => {
@@ -148,15 +211,13 @@ export const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function Pd
       if (!event.ctrlKey && !event.metaKey) return
       event.preventDefault()
       const factor = event.deltaY > 0 ? 0.9 : 1.1
-      setCustomScale((prev) => {
-        const base = zoomMode === 'custom' ? prev : firstScale
-        return Math.min(MAX_SCALE, Math.max(MIN_SCALE, base * factor))
-      })
-      setZoomMode('custom')
+      // 基准取当前实际比例（含合帧中尚未提交的更新），连续滚动才不会回跳
+      const base = pendingScaleRef.current ?? scaleRef.current
+      scheduleScale(base * factor)
     }
     el.addEventListener('wheel', handleWheel, { passive: false })
     return () => el.removeEventListener('wheel', handleWheel)
-  }, [firstScale, zoomMode])
+  }, [scheduleScale])
 
   // 双指捏合缩放
   const pinchRef = useRef<{ distance: number; scale: number } | null>(null)
@@ -170,14 +231,17 @@ export const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function Pd
       )
     const onTouchStart = (event: TouchEvent) => {
       if (event.touches.length !== 2) return
-      pinchRef.current = { distance: distance(event.touches), scale: firstScale }
+      // 基准用手势开始时的实际比例，而非固定的 firstScale
+      pinchRef.current = {
+        distance: distance(event.touches),
+        scale: pendingScaleRef.current ?? scaleRef.current
+      }
     }
     const onTouchMove = (event: TouchEvent) => {
       if (event.touches.length !== 2 || !pinchRef.current) return
       event.preventDefault()
       const ratio = distance(event.touches) / pinchRef.current.distance
-      setCustomScale(Math.min(MAX_SCALE, Math.max(MIN_SCALE, pinchRef.current.scale * ratio)))
-      setZoomMode('custom')
+      scheduleScale(pinchRef.current.scale * ratio)
     }
     const onTouchEnd = (event: TouchEvent) => {
       if (event.touches.length < 2) pinchRef.current = null
@@ -185,22 +249,20 @@ export const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function Pd
     el.addEventListener('touchstart', onTouchStart, { passive: true })
     el.addEventListener('touchmove', onTouchMove, { passive: false })
     el.addEventListener('touchend', onTouchEnd, { passive: true })
+    el.addEventListener('touchcancel', onTouchEnd, { passive: true })
     return () => {
       el.removeEventListener('touchstart', onTouchStart)
       el.removeEventListener('touchmove', onTouchMove)
       el.removeEventListener('touchend', onTouchEnd)
+      el.removeEventListener('touchcancel', onTouchEnd)
     }
-  }, [firstScale])
+  }, [scheduleScale])
 
   const zoomBy = useCallback(
     (factor: number) => {
-      setCustomScale((prev) => {
-        const base = zoomMode === 'custom' ? prev : firstScale
-        return Math.min(MAX_SCALE, Math.max(MIN_SCALE, base * factor))
-      })
-      setZoomMode('custom')
+      commitScale((pendingScaleRef.current ?? scaleRef.current) * factor)
     },
-    [zoomMode, firstScale]
+    [commitScale]
   )
 
   useImperativeHandle(ref, () => ({
@@ -211,8 +273,8 @@ export const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function Pd
     },
     zoomIn: () => zoomBy(1.2),
     zoomOut: () => zoomBy(1 / 1.2),
-    fitWidth: () => setZoomMode('fit-width'),
-    fitPage: () => setZoomMode('fit-page')
+    fitWidth: () => applyFitMode('fit-width'),
+    fitPage: () => applyFitMode('fit-page')
   }))
 
   return (
@@ -221,7 +283,7 @@ export const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function Pd
         ref={scrollRef}
         onScroll={handleScroll}
         className="relative min-h-0 flex-1 overflow-auto bg-[#e8e8ed]"
-        style={{ touchAction: 'pan-y pinch-zoom' }}
+        style={{ touchAction: 'pan-y' }}
         data-reader
         data-page={displayPage}
       >
@@ -239,9 +301,10 @@ export const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function Pd
           <div className="flex flex-col items-center gap-6 px-9 py-6">
             {Array.from({ length: pageCount }, (_, index) => (
               <PdfPage
-                key={`${index}-${zoomMode === 'custom' ? customScale : zoomMode}`}
+                key={index}
                 pdf={pdf}
                 pageNumber={index + 1}
+                baseSize={dims[index] ?? { width: 0, height: 0 }}
                 scale={scaleFor(index)}
                 registerRef={(el) => {
                   pageRefs.current[index] = el
@@ -268,10 +331,7 @@ export const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function Pd
             type="button"
             aria-label="缩放比例"
             title="重置为 100%"
-            onClick={() => {
-              setCustomScale(1)
-              setZoomMode('custom')
-            }}
+            onClick={() => commitScale(1)}
             className="min-w-[46px] rounded-full px-1 text-center text-[11px] font-medium tabular-nums text-foreground/80 transition-colors hover:bg-black/[0.06]"
           >
             {zoomPercent}%
@@ -290,7 +350,7 @@ export const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function Pd
             type="button"
             aria-label="适合宽度"
             title="适合宽度"
-            onClick={() => setZoomMode('fit-width')}
+            onClick={() => applyFitMode('fit-width')}
             className={cn(
               'rounded-full p-1.5 transition-colors hover:bg-black/[0.06]',
               zoomMode === 'fit-width' ? 'text-primary' : 'text-foreground/70 hover:text-foreground'
@@ -302,7 +362,7 @@ export const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function Pd
             type="button"
             aria-label="适合页面"
             title="适合页面"
-            onClick={() => setZoomMode('fit-page')}
+            onClick={() => applyFitMode('fit-page')}
             className={cn(
               'rounded-full p-1.5 transition-colors hover:bg-black/[0.06]',
               zoomMode === 'fit-page' ? 'text-primary' : 'text-foreground/70 hover:text-foreground'
