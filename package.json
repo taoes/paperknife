@@ -1,6 +1,6 @@
 {
   "name": "paperknife",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A macOS-styled cross-platform PDF editor with visual horizontal page splitting",
   "main": "./out/main/index.js",
   "author": "Tao",
