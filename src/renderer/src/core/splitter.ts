@@ -1,4 +1,4 @@
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, PDFPage } from 'pdf-lib'
 
 export interface SplitRange {
   /** 相对页高，0 = 顶部，1 = 底部 */
@@ -10,6 +10,17 @@ export interface SplitOptions {
   /** 分割线之间以及距页边的最小间距，默认 0.02 */
   minGap?: number
 }
+
+/** 页面矩形，PDF 用户坐标系（左下角为原点） */
+export interface PageRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** 页面旋转角 */
+export type PageRotation = 0 | 90 | 180 | 270
 
 const LOAD_OPTIONS = { ignoreEncryption: true } as const
 
@@ -39,11 +50,80 @@ export function computeRanges(ratios: number[], minGap = 0.02): SplitRange[] {
   return ranges
 }
 
-function applyCrop(page: import('pdf-lib').PDFPage, width: number, height: number, range: SplitRange) {
-  // PDF 坐标系原点在左下、y 轴向上；屏幕比例 0=顶部、1=底部，故做 y 翻转。
-  const lowerY = height * (1 - range.bottom)
-  const sliceHeight = height * (range.bottom - range.top)
-  page.setCropBox(0, lowerY, width, sliceHeight)
+/** 读取页面旋转角，归一化到 0/90/180/270 */
+function readRotation(page: PDFPage): PageRotation {
+  const raw = page.getRotation().angle % 360
+  const angle = raw < 0 ? raw + 360 : raw
+  return angle === 90 || angle === 180 || angle === 270 ? angle : 0
+}
+
+/**
+ * 页面的可见区域 = CropBox ∩ MediaBox。
+ * 这正是 pdf.js 渲染时实际显示的范围，也是页面在屏幕上呈现出来的尺寸基准。
+ *
+ * 切分必须基于它而不是整页尺寸：一张已经被切过的页，其 CropBox 只是整页的
+ * 一部分，若仍按 MediaBox 高度换算比例，第二次切分就会算到别的页的区域上去。
+ */
+export function getVisibleRect(page: PDFPage): PageRect {
+  const media = page.getMediaBox()
+  const crop = page.getCropBox()
+  const x = Math.max(media.x, crop.x)
+  const y = Math.max(media.y, crop.y)
+  const right = Math.min(media.x + media.width, crop.x + crop.width)
+  const top = Math.min(media.y + media.height, crop.y + crop.height)
+  return { x, y, width: Math.max(0, right - x), height: Math.max(0, top - y) }
+}
+
+/**
+ * 把「屏幕上的纵向比例区间」换算成 PDF 用户坐标系中的矩形。
+ *
+ * 比例是在渲染结果上量出来的，而渲染结果按 /Rotate 旋转过，所以换算必须
+ * 把旋转考虑进去：
+ *   - 0°   屏幕向下 = 用户空间 y 减小
+ *   - 180° 屏幕向下 = 用户空间 y 增大
+ *   - 90°/270° 屏幕向下 = 用户空间 x 变化（横向切线在用户空间里是竖直的）
+ */
+export function bandToRect(
+  rect: PageRect,
+  rotation: PageRotation,
+  range: SplitRange
+): PageRect {
+  const { x, y, width, height } = rect
+  const { top, bottom } = range
+  const span = bottom - top
+
+  switch (rotation) {
+    case 90:
+      return { x: x + width * top, y, width: width * span, height }
+    case 180:
+      return { x, y: y + height * top, width, height: height * span }
+    case 270:
+      return { x: x + width * (1 - bottom), y, width: width * span, height }
+    default:
+      return { x, y: y + height * (1 - bottom), width, height: height * span }
+  }
+}
+
+/**
+ * 按页面自身的可见区域与旋转角，把比例区间换算成用户坐标矩形。
+ * 每次切分都基于「这张页当前看到的样子」，因此可以连续多次切分。
+ */
+export function computeSliceRects(page: PDFPage, ranges: SplitRange[]): PageRect[] {
+  const visible = getVisibleRect(page)
+  if (visible.width <= 0 || visible.height <= 0) {
+    throw new Error('页面没有可切分的可见区域')
+  }
+  const rotation = readRotation(page)
+  return ranges.map((range) => bandToRect(visible, rotation, range))
+}
+
+/**
+ * 把矩形同时设为 CropBox 与 MediaBox：
+ * 页面尺寸与可见内容一致，导出的 PDF 每一页都是名副其实的那一块。
+ */
+function applySlice(page: PDFPage, rect: PageRect) {
+  page.setMediaBox(rect.x, rect.y, rect.width, rect.height)
+  page.setCropBox(rect.x, rect.y, rect.width, rect.height)
 }
 
 /** 把单页切成多页，输出仅含切分结果的新文档 */
@@ -59,12 +139,12 @@ export async function splitPageHorizontally(
 
   const index = Math.max(0, Math.min(pageIndex, count - 1))
   const ranges = computeRanges(ratios, options.minGap)
-  const { width, height } = source.getPage(index).getSize()
+  const rects = computeSliceRects(source.getPage(index), ranges)
 
   const target = await PDFDocument.create()
-  for (const range of ranges) {
+  for (const rect of rects) {
     const [copy] = await target.copyPages(source, [index])
-    applyCrop(copy, width, height, range)
+    applySlice(copy, rect)
     target.addPage(copy)
   }
   return target.save()
@@ -124,7 +204,7 @@ export async function splitPageInDocument(
 
   const index = Math.max(0, Math.min(pageIndex, count - 1))
   const ranges = computeRanges(ratios, options.minGap)
-  const { width, height } = source.getPage(index).getSize()
+  const rects = computeSliceRects(source.getPage(index), ranges)
 
   const target = await PDFDocument.create()
   for (let i = 0; i < count; i++) {
@@ -133,9 +213,9 @@ export async function splitPageInDocument(
       target.addPage(page)
       continue
     }
-    for (const range of ranges) {
+    for (const rect of rects) {
       const [copy] = await target.copyPages(source, [i])
-      applyCrop(copy, width, height, range)
+      applySlice(copy, rect)
       target.addPage(copy)
     }
   }
